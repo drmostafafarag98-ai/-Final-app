@@ -8124,6 +8124,26 @@ async function calculatePayroll(){
     const adjByKey = {};
     adjRows.forEach(a=>{ const rl = matchPayrollRule(a.doctor_name) || PAYROLL_RULES.find(r=> r.label === a.doctor_name); const k = rl ? rl.label : a.doctor_name; adjByKey[k] = (adjByKey[k] || 0) + parseFloat(a.amount || 0); });
     renderPayrollAdjustments(adjRows, fromVal, toVal);
+    // Friday event pay + transport typed on the Friday duty page: added to the doctor it was paid to (the owner is never paid here).
+    const eventByKey = {}, eventUnmatched = {};
+    try{
+      const er = await fetch(`${BACKEND_URL}/api/friday-duty`, { headers: authHeader() });
+      if(er.ok){
+        const ed = await er.json();
+        const all = [...(ed.duties||[]), ...(ed.football_duties||[]), ...(ed.football2_duties||[])];
+        all.forEach(d=>{
+          const day = String(d.duty_date).slice(0,10);
+          const amt = (Number(d.pay_amount) || 0) + (Number(d.transport_amount) || 0);
+          if(day < fromVal || day > toVal || !(amt > 0)) return;
+          const who = d.paid_to_name || d.doctor_name || '';
+          const dr = (ed.doctors||[]).find(x=> x.name === who);
+          if(dr && dr.role === 'owner') return;
+          const rl = matchPayrollRule(who) || PAYROLL_RULES.find(r=> r.label === who);
+          if(rl) eventByKey[rl.label] = (eventByKey[rl.label] || 0) + amt;
+          else eventUnmatched[who || '?'] = (eventUnmatched[who || '?'] || 0) + amt;
+        });
+      }
+    }catch(evErr){ console.error('Event pay not loaded:', evErr); }
     const withdrawnByDoctor = {};
     withdrawalRows.forEach(w=>{
       const rule = matchPayrollRule(w.doctor_name);
@@ -8307,6 +8327,8 @@ async function calculatePayroll(){
       }
       const exC = extraCaseByKey[key];
       if(exC && exC.amount){ basePay += exC.amount; formula += ` + ${exC.count} case${exC.count===1?'':'s'} outside shift × ${exC.rate}`; }
+      const evAmt = eventByKey[key] || 0;
+      if(evAmt){ basePay += evAmt; formula += ` + ${Math.round(evAmt).toLocaleString()} Friday event pay`; }
       const adjAmt = adjByKey[key] || 0;
       if(adjAmt){ basePay += adjAmt; formula += ` ${adjAmt > 0 ? '+' : '−'} ${Math.abs(Math.round(adjAmt))} adjustment`; }
       totalPayout += basePay;
@@ -8326,6 +8348,7 @@ async function calculatePayroll(){
     });
 
     el('payrollStatus').textContent = '';
+    if(Object.keys(eventUnmatched).length) el('payrollWarnings').insertAdjacentHTML('beforeend', `<div style="background:#fbf0e0;border:1px solid #d9a441;border-radius:var(--radius);padding:10px 12px;margin-bottom:12px;font-size:0.8rem;"><b>⚠️ Friday event pay not added:</b> no pay rule matches ${Object.keys(eventUnmatched).map(n=> escapeHtml(n) + ' (' + Math.round(eventUnmatched[n]).toLocaleString() + ' EGP)').join(', ')}. Add the doctor in Settings > Clinic > Doctor pay rules.</div>`);
     const fmt = n => (n || 0).toLocaleString(undefined, {maximumFractionDigits: 0});
     el('payrollSummary').innerHTML = `
       <div style="display:flex;justify-content:space-between;padding:3px 0;"><span style="color:#5b6863;">Total revenue collected</span><strong>${fmt(totalRevenue)} EGP</strong></div>
