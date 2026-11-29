@@ -2840,6 +2840,15 @@ function patientSurgeryKey(name){
 // and "Mona Zeinab"), so anything that means "this exact patient" has to
 // filter its results — otherwise other people's visits and payments show
 // up under this patient.
+// The open patient's phone (the phone number is what identifies a patient, whatever spelling the name was typed with).
+function pdPhoneFor(name){
+  const ev = (typeof pdCurrentEv !== 'undefined') ? pdCurrentEv : null;
+  if(!ev || !ev.patient_phone) return '';
+  if(String(ev.patient_name || '').trim().toLowerCase() !== String(name || '').trim().toLowerCase()) return '';
+  return String(ev.patient_phone);
+}
+const pdPhoneQs = name => { const p = pdPhoneFor(name); return p ? '&phone=' + encodeURIComponent(p) : ''; };
+
 function onlyExactPatient(items, name){
   const key = (name || '').trim().toLowerCase();
   return (Array.isArray(items) ? items : []).filter(ev=> ((ev.patient_name || '').trim().toLowerCase()) === key);
@@ -4861,7 +4870,7 @@ async function loadPackageStatusForPatient(name, logToChat, targetId){
     return;
   }
   try{
-    const res = await fetch(`${BACKEND_URL}/api/packages/active-by-patient?patientName=${encodeURIComponent(name.trim())}`, { headers: authHeader() });
+    const res = await fetch(`${BACKEND_URL}/api/packages/active-by-patient?patientName=${encodeURIComponent(name.trim())}${pdPhoneQs(name)}`, { headers: authHeader() });
     if(!res.ok){ badge.textContent = ''; if(inPaymentTab) badge.style.display = 'none'; return; }
     const pkg = await res.json();
     if(!pkg){
@@ -7740,6 +7749,14 @@ async function openPatientHistoryPopup(name){
     const res = await fetch(`${BACKEND_URL}/api/appointments/search-by-patient?q=${encodeURIComponent(name)}`, { headers: authHeader() });
     if(!res.ok) throw new Error(`Server error ${res.status}`);
     const items = onlyExactPatient(await res.json(), name);
+    // Same phone number = same patient, even when the name is spelled differently (e.g. an online booking).
+    const ph = pdPhoneFor(name);
+    if(ph){
+      try{
+        const pr = await fetch(`${BACKEND_URL}/api/appointments/search-by-patient?phone=${encodeURIComponent(ph)}`, { headers: authHeader() });
+        if(pr.ok){ const have = new Set(items.map(x=> x.id)); (await pr.json()).forEach(x=>{ if(!have.has(x.id)) items.push(x); }); }
+      }catch(e){ console.error('History by phone failed:', e); }
+    }
     if(items.length === 0){
       el('patientHistoryBody').innerHTML = '<div style="font-size:0.85rem;color:#8a938e;">No appointment history found.</div>';
       return;
@@ -10044,7 +10061,7 @@ async function submitPayment(method){
   // ---- Package button: consume from this patient's active package ----
   if(isPackage){
     try{
-      const lookupRes = await fetch(`${BACKEND_URL}/api/packages/active-by-patient?patientName=${encodeURIComponent(patientName)}&allowSimilar=1`, { headers: authHeader() });
+      const lookupRes = await fetch(`${BACKEND_URL}/api/packages/active-by-patient?patientName=${encodeURIComponent(patientName)}&allowSimilar=1${pdPhoneQs(patientName)}`, { headers: authHeader() });
       if(!lookupRes.ok) throw new Error(`Server error ${lookupRes.status}`);
       const pkg = await lookupRes.json();
       if(pkg && pkg.matched_by_similar_name){
