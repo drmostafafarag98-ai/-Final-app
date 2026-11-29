@@ -4387,7 +4387,8 @@ setTimeout(runFridayDutyReminders, 45 * 1000);
 
 app.get('/api/friday-duty', requireOwnerDoctor, async (req, res) => {
   try {
-    const since = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+    // Past Fridays stay visible (to enter pay after the event, and so payroll for earlier months still finds them).
+    const since = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
     const [dr, pr, fr, f2r] = await Promise.all([
       fetch(`${SUPABASE_URL}/rest/v1/friday_duty?duty_date=gte.${since}&order=duty_date.asc&limit=200`, { headers: DUTY_HEADERS() }),
       fetch(`${SUPABASE_URL}/rest/v1/doctors?status=eq.approved&role=in.(doctor,owner)&select=email,name,phone,telegram_chat_id,role&order=name.asc`, { headers: DUTY_HEADERS() }),
