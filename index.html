@@ -8418,6 +8418,12 @@ async function calculatePayroll(){
       if(rule.kind === 'partner') partnerRows.push(row);
     });
 
+    // Doctors with Friday event pay but no pay rule (e.g. a new hire): still show them, with the event pay only.
+    Object.keys(eventUnmatched).forEach(n=>{
+      const amt = eventUnmatched[n];
+      rows.push({ doctorName: n, revenue: 0, sessionCount: 0, basePay: amt, formula: `${Math.round(amt).toLocaleString()} Friday event pay only (no pay rule set yet)`, isPartner: false, ownItems: null, collected: 0, excluded: 0, excludedItems: [], splitAdj: 0 });
+      totalPayout += amt;
+    });
     const netProfitBeforeInvestment = totalRevenue - totalExpenses - totalPayout;
     const investmentAmount = netProfitBeforeInvestment > 50000 ? netProfitBeforeInvestment * 0.10 : 5000;
     const netProfit = netProfitBeforeInvestment - investmentAmount;
@@ -8428,7 +8434,7 @@ async function calculatePayroll(){
     });
 
     el('payrollStatus').textContent = '';
-    if(Object.keys(eventUnmatched).length) el('payrollWarnings').insertAdjacentHTML('beforeend', `<div style="background:#fbf0e0;border:1px solid #d9a441;border-radius:var(--radius);padding:10px 12px;margin-bottom:12px;font-size:0.8rem;"><b>⚠️ Friday event pay not added:</b> no pay rule matches ${Object.keys(eventUnmatched).map(n=> escapeHtml(n) + ' (' + Math.round(eventUnmatched[n]).toLocaleString() + ' EGP)').join(', ')}. Add the doctor in Settings > Clinic > Doctor pay rules.</div>`);
+    if(Object.keys(eventUnmatched).length) el('payrollWarnings').insertAdjacentHTML('beforeend', `<div style="background:#fbf0e0;border:1px solid #d9a441;border-radius:var(--radius);padding:10px 12px;margin-bottom:12px;font-size:0.8rem;"><b>ℹ️ Friday event pay only:</b> no pay rule yet for ${Object.keys(eventUnmatched).map(n=> escapeHtml(n) + ' (' + Math.round(eventUnmatched[n]).toLocaleString() + ' EGP)').join(', ')}. They are listed in the table with the event pay only. Add a pay rule in Settings > Clinic > Doctor pay rules to include their sessions too.</div>`);
     const fmt = n => (n || 0).toLocaleString(undefined, {maximumFractionDigits: 0});
     el('payrollSummary').innerHTML = `
       <div style="display:flex;justify-content:space-between;padding:3px 0;"><span style="color:#5b6863;">Total revenue collected</span><strong>${fmt(totalRevenue)} EGP</strong></div>
