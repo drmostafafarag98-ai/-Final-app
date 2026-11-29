@@ -4346,11 +4346,14 @@ async function loadFridayDuty(){
       if(d && ('pay_amount' in d)){
         const paidTo=d.paid_to_name||d.doctor_name||'';
         const popts=docs.map(x=>`<option value="${escapeHtml(x.name)}"${x.name===paidTo?' selected':''}>${escapeHtml(x.name)}</option>`).join('');
-        payBox=`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:0.76rem;color:#5b6863;">
+        const saved = (d.pay_amount!=null || d.transport_amount!=null);
+        const fm = v=> (Number(v)||0).toLocaleString('en-US');
+        const viewBox = saved ? `<div class="fd-payview" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:0.8rem;"><span>💰 Pay <b>${fm(d.pay_amount)}</b> · Transport <b>${fm(d.transport_amount)}</b> · Paid to <b>${escapeHtml(paidTo)}</b></span><button type="button" class="ghost fd-payedit-btn" style="font-size:0.75rem;padding:6px 10px;">Edit</button></div>` : '';
+        payBox=viewBox+`<div class="fd-payedit" style="display:${saved?'none':'flex'};gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:0.76rem;color:#5b6863;">
           <span>Pay</span><input type="number" min="0" inputmode="decimal" class="fd-pay" value="${d.pay_amount==null?'':d.pay_amount}" placeholder="EGP" style="width:80px;padding:6px;border:1px solid var(--line);border-radius:8px;">
           <span>Transport</span><input type="number" min="0" inputmode="decimal" class="fd-trn" value="${d.transport_amount==null?'':d.transport_amount}" placeholder="EGP" style="width:80px;padding:6px;border:1px solid var(--line);border-radius:8px;">
           <span>Paid to</span><select class="fd-to" style="padding:6px;border:1px solid var(--line);border-radius:8px;font-size:0.76rem;">${popts}</select>
-          <button type="button" class="ghost fd-paysave" data-date="${date}" data-ev="${ev}" style="font-size:0.75rem;padding:6px 10px;">Save</button></div>`;
+          <button type="button" class="ghost fd-paysave" data-date="${date}" data-ev="${ev}" style="font-size:0.75rem;padding:6px 10px;">Save</button>${saved?'<button type="button" class="ghost fd-paycancel" style="font-size:0.75rem;padding:6px 10px;">Cancel</button>':''}</div>`;
       }
       const tag = two ? `<div style="font-size:0.72rem;font-weight:700;color:#5b6863;text-transform:uppercase;letter-spacing:0.04em;margin:${ev==='main'?'0':'10px'} 0 4px;">${ev==='football'?(three?'American football · doctor 1':'American football'):(ev==='football2'?'American football · doctor 2':'Frisbee')}</div>` : '';
       return `${tag}<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -4388,6 +4391,8 @@ async function loadFridayDuty(){
     list.innerHTML=sumHtml+pastHtml+`<div style="font-weight:700;font-size:0.85rem;margin:6px 0 8px;">Coming Fridays</div>`+fdNextFridays(26).map(dayCard).join('');
     const q=ev=> ev==='main' ? '' : '?event='+ev;
     const ms=document.getElementById('fdMonthSel'); if(ms) ms.onchange=()=>{ window.__fdMonth=ms.value; loadFridayDuty(); };
+    list.querySelectorAll('.fd-payedit-btn').forEach(btn=> btn.addEventListener('click', ()=>{ const v=btn.closest('.fd-payview'); v.style.display='none'; v.nextElementSibling.style.display='flex'; }));
+    list.querySelectorAll('.fd-paycancel').forEach(btn=> btn.addEventListener('click', ()=>{ const e=btn.closest('.fd-payedit'); e.style.display='none'; e.previousElementSibling.style.display='flex'; }));
     list.querySelectorAll('.fd-paysave').forEach(btn=> btn.addEventListener('click', async ()=>{
       const box=btn.parentElement;
       try{
