@@ -1243,6 +1243,16 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
       </div>
       <div class="dashboard-stats-row" id="statsRow_custom"></div>
 
+      <div class="section-title" style="margin-top:14px;">Compare months</div>
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:16px;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <select id="cmpMonthsSel" style="padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;"><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option></select>
+          <button type="button" class="ghost" id="cmpMonthsBtn">Show chart</button>
+          <span id="cmpMonthsStatus" style="font-size:0.78rem;color:#8a938e;"></span>
+        </div>
+        <div id="cmpMonthsOut" style="margin-top:12px;"></div>
+      </div>
+
       <div class="section-title collapsible-title" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Send manually <svg class="collapsible-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-left:auto;transition:transform 0.15s;"><polyline points="9 18 15 12 9 6"/></svg></div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:20px;">
         <div style="font-size:0.78rem;color:#5b6863;margin-bottom:10px;">Sends a Meta-approved WhatsApp template to everyone booked on the chosen day (the automated midnight version is currently off) — press this whenever you want it sent instead.</div>
@@ -7505,7 +7515,7 @@ async function fetchStatsForRange(start, end){
       cash: { collected: cashTotal, otherIncome: cashIncome, transfersIn: cashIn, expenses: cashExpenses, transfersOut: cashOut, withdrawals: cashWithdrawn, net: netCash },
       instapay: { collected: instapayTotal, otherIncome: instapayIncome, transfersIn: instapayIn, expenses: instapayExpenses, transfersOut: instapayOut, withdrawals: instapayWithdrawn, net: netInstapay }
     };
-    return { breakdown, total: active.length, sentCount, sentItems, confirmedCount, paidCount, unpaidCount, unpaidItems, cancelledCount, checkupCount, recoveryCount, regularSessionCount, checkupItems, recoveryItems, regularSessionItems, cashTotal, instapayTotal, cashItems, instapayItems, moneyTotal: cashTotal + instapayTotal + otherIncomeTotal, expensesTotal, cashExpenses, instapayExpenses, otherIncomeTotal, netCash, netInstapay, netAfterExpenses: (cashTotal + instapayTotal + otherIncomeTotal) - expensesTotal };
+    return { breakdown, activeItems: active, total: active.length, sentCount, sentItems, confirmedCount, paidCount, unpaidCount, unpaidItems, cancelledCount, checkupCount, recoveryCount, regularSessionCount, checkupItems, recoveryItems, regularSessionItems, cashTotal, instapayTotal, cashItems, instapayItems, moneyTotal: cashTotal + instapayTotal + otherIncomeTotal, expensesTotal, cashExpenses, instapayExpenses, otherIncomeTotal, netCash, netInstapay, netAfterExpenses: (cashTotal + instapayTotal + otherIncomeTotal) - expensesTotal };
   }catch(e){
     console.error('Stats fetch failed:', e);
     return null;
@@ -12883,6 +12893,39 @@ el('manualSendConfirmationsBtn').addEventListener('click', async ()=>{
     btn.disabled = false;
   }
 });
+// ---- Compare months: income, visits and distinct patients per month (read-only, from the same figures as the cards above) ----
+async function runMonthsCompare(){
+  const n = parseInt(el('cmpMonthsSel').value, 10) || 3;
+  const out = el('cmpMonthsOut'), st = el('cmpMonthsStatus'), btn = el('cmpMonthsBtn');
+  btn.disabled = true; out.innerHTML = '';
+  try{
+    const now = new Date(); const months = [];
+    for(let i = n - 1; i >= 0; i--){
+      const a = new Date(now.getFullYear(), now.getMonth() - i, 1, 0, 0, 0);
+      const b = new Date(a.getFullYear(), a.getMonth() + 1, 0, 23, 59, 59);
+      months.push({ a, b, label: a.toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }) + (i === 0 ? ' *' : '') });
+    }
+    const rows = [];
+    for(let i = 0; i < months.length; i++){
+      st.textContent = `Loading ${i + 1} of ${months.length}…`;
+      const s2 = await fetchStatsForRange(months[i].a, months[i].b);
+      if(!s2) throw new Error('Could not load ' + months[i].label);
+      const names = new Set((s2.activeItems || []).map(ev => String(ev.patient_name || '').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean));
+      rows.push({ label: months[i].label, income: Math.round(s2.moneyTotal || 0), visits: s2.total || 0, patients: names.size, net: Math.round(s2.netAfterExpenses || 0) });
+    }
+    st.textContent = '';
+    const fmt = v => v.toLocaleString('en-US');
+    const bars = (key, title, color, money) => {
+      const max = Math.max(1, ...rows.map(r => r[key]));
+      return `<div style="margin-bottom:14px;"><div style="font-weight:700;font-size:0.82rem;margin-bottom:6px;">${title}</div>` +
+        rows.map(r => `<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;"><span style="width:56px;font-size:0.74rem;color:#5b6863;">${r.label}</span><div style="flex:1;background:#eef1ef;border-radius:6px;height:20px;overflow:hidden;"><div style="width:${Math.round(r[key] / max * 100)}%;height:100%;background:${color};border-radius:6px;"></div></div><span style="width:${money ? 84 : 48}px;text-align:right;font-size:0.78rem;font-weight:700;">${fmt(r[key])}</span></div>`).join('') + `</div>`;
+    };
+    out.innerHTML = bars('income', 'Total income (EGP)', '#b8894f', true) + bars('visits', 'Visits (sessions, check-ups, recovery)', '#1f5c56', false) + bars('patients', 'Different patients', '#4a6fa5', false) +
+      `<div style="font-size:0.72rem;color:#8a938e;">* = this month so far. Income = cash + InstaPay + other income, before expenses. Cancelled visits are not counted. A patient counts once per month, however many visits.</div>`;
+  }catch(e){ st.textContent = ''; out.innerHTML = `<div style="font-size:0.8rem;color:var(--danger);">${escapeHtml(e.message || String(e))}</div>`; }
+  btn.disabled = false;
+}
+el('cmpMonthsBtn').addEventListener('click', runMonthsCompare);
 el('statsRangeGoBtn').addEventListener('click', async ()=>{
   const fromVal = el('statsRangeFromInput').value;
   const toVal = el('statsRangeToInput').value;
