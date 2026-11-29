@@ -4390,7 +4390,7 @@ app.get('/api/friday-duty', requireOwnerDoctor, async (req, res) => {
     const since = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
     const [dr, pr, fr, f2r] = await Promise.all([
       fetch(`${SUPABASE_URL}/rest/v1/friday_duty?duty_date=gte.${since}&order=duty_date.asc&limit=200`, { headers: DUTY_HEADERS() }),
-      fetch(`${SUPABASE_URL}/rest/v1/doctors?status=eq.approved&role=in.(doctor,owner)&select=email,name,phone,telegram_chat_id&order=name.asc`, { headers: DUTY_HEADERS() }),
+      fetch(`${SUPABASE_URL}/rest/v1/doctors?status=eq.approved&role=in.(doctor,owner)&select=email,name,phone,telegram_chat_id,role&order=name.asc`, { headers: DUTY_HEADERS() }),
       fetch(`${SUPABASE_URL}/rest/v1/friday_duty_football?duty_date=gte.${since}&order=duty_date.asc&limit=200`, { headers: DUTY_HEADERS() }),
       fetch(`${SUPABASE_URL}/rest/v1/friday_duty_football2?duty_date=gte.${since}&order=duty_date.asc&limit=200`, { headers: DUTY_HEADERS() }),
     ]);
@@ -4414,8 +4414,30 @@ app.get('/api/friday-duty', requireOwnerDoctor, async (req, res) => {
         const date = String(d.duty_date).slice(0, 10);
         return { ...d, whatsapp_text: buildDutyReminderMessage(d.doctor_name, date, Math.max(0, ymdDiffDays(cairoTodayYmd(), date))) };
       }),
-      doctors: (Array.isArray(docs) ? docs : []).map(d => ({ email: d.email, name: d.name, phone: d.phone || null, telegram_linked: !!d.telegram_chat_id })),
+      doctors: (Array.isArray(docs) ? docs : []).map(d => ({ email: d.email, name: d.name, phone: d.phone || null, telegram_linked: !!d.telegram_chat_id, role: d.role || 'doctor' })),
     });
+  } catch (err) { res.status(500).json({ error: 'Failed: ' + err.message }); }
+});
+
+// What the clinic pays a doctor for an event day, typed by the owner by hand (it is not a fixed number).
+// Columns pay_amount, transport_amount, paid_to_name on the duty table (sql/friday_duty_pay.sql). Nothing else reads them.
+app.patch('/api/friday-duty/:date/pay', requireOwnerDoctor, async (req, res) => {
+  const evKey = dutyEventKey(req); if (!evKey) return res.status(400).json({ error: 'Unknown event.' });
+  const date = String(req.params.date || '');
+  if (!isFridayYmd(date)) return res.status(400).json({ error: 'That date is not a Friday.' });
+  const num = v => { if (v === '' || v == null) return null; const n = Number(v); return Number.isFinite(n) && n >= 0 && n < 1000000 ? Math.round(n * 100) / 100 : NaN; };
+  const pay = num(req.body && req.body.pay), transport = num(req.body && req.body.transport);
+  if (Number.isNaN(pay) || Number.isNaN(transport)) return res.status(400).json({ error: 'Amounts must be numbers.' });
+  const paidTo = String((req.body && req.body.paidTo) || '').trim().slice(0, 120) || null;
+  try {
+    const up = await fetch(`${SUPABASE_URL}/rest/v1/${DUTY_EVENTS[evKey].table}?duty_date=eq.${date}`, {
+      method: 'PATCH', headers: { ...DUTY_HEADERS(), 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify({ pay_amount: pay, transport_amount: transport, paid_to_name: paidTo }),
+    });
+    const out = await up.json().catch(() => null);
+    if (!up.ok) return res.status(500).json({ error: 'Could not save. Did you run the friday_duty_pay SQL?' });
+    if (!Array.isArray(out) || !out.length) return res.status(404).json({ error: 'No doctor is assigned on that Friday yet.' });
+    res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: 'Failed: ' + err.message }); }
 });
 
