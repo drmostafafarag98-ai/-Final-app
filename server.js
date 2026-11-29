@@ -1453,7 +1453,17 @@ app.get('/api/packages/active-by-patient', requireApprovedAny, async (req, res) 
     // ilike WITHOUT wildcards = whole-name match that ignores upper/lower case
     // ("Adham Tantawy" and "adham tantawy" are the same patient).
     const safeName = String(patientName).trim().replace(/\*/g, '').replace(/[\\%_]/g, c => '\\' + c);
-    const url = `${SUPABASE_URL}/rest/v1/packages?patient_name=ilike.${encodeURIComponent(safeName)}&order=created_at.asc`;
+    // With ?phone=…, the same person under another spelling of the name (e.g. "Hana hisham" / "Hana Hesham") counts as one patient.
+    let nameFilter = `patient_name=ilike.${encodeURIComponent(safeName)}`;
+    if (req.query.phone && String(req.query.phone).replace(/\D/g, '').length >= 9) {
+      try {
+        const names = new Set([String(patientName).trim()]);
+        (await appointmentsByPhone(req.query.phone, { doctor: null })).forEach(a => { if (a.patient_name && a.patient_name.trim()) names.add(a.patient_name.trim()); });
+        const parts = [...names].slice(0, 8).map(nm => `patient_name.ilike.${nm.replace(/[*,()\\%_]/g, '')}`);
+        nameFilter = `or=(${parts.map(encodeURIComponent).join(',')})`;
+      } catch (e) { /* fall back to the exact name */ }
+    }
+    const url = `${SUPABASE_URL}/rest/v1/packages?${nameFilter}&order=created_at.asc`;
     const upstream = await fetch(url, { headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}` } });
     const rows = await upstream.json();
     const active = (Array.isArray(rows) ? rows : []).find(p => p.used_sessions < p.total_sessions);
@@ -2145,8 +2155,24 @@ app.post('/api/packages/:id/use-session', requireApprovedAny, ownPkgGuard, async
 // Free-text patient search across ALL dates (not scoped to a month) —
 // powers the calendar's "find a patient" search box, letting the owner
 // jump straight to whichever day their appointment is on.
+// Every visit (any spelling of the name) whose phone is the same number, whatever format it was typed in.
+async function appointmentsByPhone(phone, req) {
+  const n = normalizeEgyptPhone(phone);
+  const tail = String(n || '').slice(-10);
+  if (tail.length < 9) return [];
+  const url = `${SUPABASE_URL}/rest/v1/appointments?patient_phone=ilike.*${encodeURIComponent(tail)}*&deleted_at=is.null${isOwnOnly(req.doctor) ? '&doctor_name=eq.' + encodeURIComponent(ownDoctorName(req.doctor)) : ''}&order=start_time.desc&limit=500`;
+  const r = await fetch(url, { headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}` } });
+  const rows = await r.json().catch(() => []);
+  return (Array.isArray(rows) ? rows : []).filter(a => normalizeEgyptPhone(a.patient_phone) === n);
+}
+
 app.get('/api/appointments/search-by-patient', requireApprovedAny, async (req, res) => {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) return res.status(500).json({ error: 'Server is missing SUPABASE_URL or SUPABASE_SERVICE_KEY.' });
+  // ?phone=… : the patient is identified by the phone number first (all spellings of the name together).
+  if (req.query.phone && String(req.query.phone).replace(/\D/g, '').length >= 9) {
+    try { return res.json(await appointmentsByPhone(req.query.phone, req)); }
+    catch (err) { return res.status(500).json({ error: 'Search failed: ' + err.message }); }
+  }
   const { q } = req.query;
   if (!q || q.trim().length < 2) return res.status(400).json({ error: 'Search term must be at least 2 characters.' });
   try {
@@ -4860,14 +4886,27 @@ app.post('/api/book', async (req, res) => {
       if (!up.ok) { console.error('Deposit upload failed:', up.status, await up.text().catch(() => '')); return res.status(500).json({ error: 'Could not save the screenshot. Please try again.' }); }
     }
 
+    // The phone number identifies the patient: if this number already has visits, record this booking under the name
+    // the clinic already uses for that patient (e.g. typed "Hana Hesham" but the file says "Hana hisham"), so history,
+    // package and payments stay in one file. The name typed by the patient is kept in the booking note.
+    let patientName = name;
+    try {
+      const key = bookPhoneKey(phone);
+      if (key.length >= 10) {
+        const ar = await fetch(`${SUPABASE_URL}/rest/v1/appointments?select=patient_name,patient_phone,start_time,notes&patient_phone=ilike.*${encodeURIComponent(key)}*&deleted_at=is.null&order=start_time.desc&limit=200`, { headers: bookHeaders() });
+        const rows = await ar.json();
+        const mine = (Array.isArray(rows) ? rows : []).filter(a => bookPhoneKey(a.patient_phone) === key && a.patient_name && !((a.notes || [])[0] && (a.notes[0].author === 'Online booking')));
+        if (mine.length) patientName = mine[0].patient_name.trim();
+      }
+    } catch (e) { /* keep the typed name */ }
     const start = cairoToDate(date, time), end = new Date(start.getTime() + s.slot_minutes * 60000);
-    const noteText = pkg
+    const noteText = (patientName !== name ? `Name typed by the patient: ${name}. ` : '') + (pkg
       ? 'Online booking - patient has an active package, no deposit needed.'
-      : `Online booking - deposit of ${deposit} EGP received by InstaPay (non-refundable). Deduct it from the fee. Screenshot is in Dashboard > Booking.`;
+      : `Online booking - deposit of ${deposit} EGP received by InstaPay (non-refundable). Deduct it from the fee. Screenshot is in Dashboard > Booking.`);
     const ins = await fetch(`${SUPABASE_URL}/rest/v1/appointments`, {
       method: 'POST', headers: { ...bookHeaders(), 'Content-Type': 'application/json', Prefer: 'return=representation' },
       body: JSON.stringify({
-        patient_name: name, patient_phone: phone, start_time: start.toISOString(), end_time: end.toISOString(),
+        patient_name: patientName, patient_phone: phone, start_time: start.toISOString(), end_time: end.toISOString(),
         doctor_name: doc.name, doctor_color: doc.color || null, visit_type: type.visit_type || 'session',
         notes: [{ text: noteText, author: 'Online booking', at: new Date().toISOString() }],
       }),
