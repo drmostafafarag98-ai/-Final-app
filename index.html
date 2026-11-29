@@ -8194,11 +8194,12 @@ async function calculatePayroll(){
       if(!key) return;
       const rule = matchPayrollRule(ev.doctor_name);
       const doctorIdentity = rule ? rule.label : (ev.doctor_name || 'Unassigned');
-      if(!packageDoctorsByPatient[key]) packageDoctorsByPatient[key] = { displayName: ev.patient_name, sessionsByDoctor: {}, creditedTo: null, payments: [] };
+      if(!packageDoctorsByPatient[key]) packageDoctorsByPatient[key] = { displayName: ev.patient_name, sessionsByDoctor: {}, sessions: [], creditedTo: null, payments: [] };
       const entry = packageDoctorsByPatient[key];
       // A package bought for a future visit hasn't had a session delivered yet.
       if(!/for a future visit/i.test(packageNote.text || '')){
         entry.sessionsByDoctor[doctorIdentity] = (entry.sessionsByDoctor[doctorIdentity] || 0) + 1;
+        entry.sessions.push({ t: ev.start_time ? new Date(ev.start_time).getTime() : 0, doctor: doctorIdentity });
       }
       const cashMatch = (packageNote.text || '').match(/^paid\s+([\d.,]+)\s*egp\s*\((cash|instapay)\)/i);
       if(cashMatch){
@@ -8207,7 +8208,7 @@ async function calculatePayroll(){
         const payAmount = parseFloat(cashMatch[1].replace(/,/g, ''));
         // Only payments that actually count as revenue (paid, not free) can be re-split.
         if(startsMatch && ev.paid && !ev.is_free && !isNaN(payAmount)){
-          entry.payments.push({ doctor: doctorIdentity, amount: payAmount, method: cashMatch[2], sessions: parseInt(startsMatch[1], 10) });
+          entry.payments.push({ doctor: doctorIdentity, amount: payAmount, method: cashMatch[2], sessions: parseInt(startsMatch[1], 10), t: ev.start_time ? new Date(ev.start_time).getTime() : 0 });
         }
       }
     });
@@ -8223,31 +8224,36 @@ async function calculatePayroll(){
     crossDoctorPatients.forEach(p=>{
       const doctors = Object.keys(p.sessionsByDoctor);
       const allHaveRules = doctors.every(d=> PAYROLL_RULES.some(r=> r.label === d));
-      if(p.payments.length !== 1){
-        p.splitNote = p.payments.length === 0
-          ? 'No package payment recorded in this range, so there is nothing to split here.'
-          : 'More than one package payment in this range — split these by hand.';
+      if(p.payments.length === 0){
+        p.splitNote = 'No package payment recorded in this range, so there is nothing to split here.';
         return;
       }
       if(!allHaveRules){
         p.splitNote = 'One of these doctors has no payroll rule, so this was not split automatically.';
         return;
       }
-      const pay = p.payments[0];
-      const totalSeen = Object.values(p.sessionsByDoctor).reduce((a,b)=> a+b, 0);
-      const unit = pay.amount / pay.sessions;
-      // If more sessions show up than the package holds (e.g. an earlier package's leftovers), scale down so we never hand out more than was paid.
-      const scale = totalSeen > pay.sessions ? pay.sessions / totalSeen : 1;
-      const shares = {};
-      let allocated = 0;
-      doctors.forEach(d=>{ shares[d] = p.sessionsByDoctor[d] * unit * scale; allocated += shares[d]; });
-      const undelivered = pay.amount - allocated;
-      shares[pay.doctor] = (shares[pay.doctor] || 0) + undelivered;
-      packageRevenueAdjustments[pay.doctor] = (packageRevenueAdjustments[pay.doctor] || 0) - pay.amount;
-      Object.entries(shares).forEach(([d, amt])=>{
-        packageRevenueAdjustments[d] = (packageRevenueAdjustments[d] || 0) + amt;
+      // Several package payments: go in time order. Each session is counted
+      // against the oldest package that was already paid and still has sessions left.
+      const pays = p.payments.slice().sort((x, y)=> x.t - y.t).map(pay=> ({ pay, left: pay.sessions, byDoctor: {} }));
+      p.sessions.slice().sort((x, y)=> x.t - y.t).forEach(se=>{
+        const pk = pays.find(k=> k.left > 0 && k.pay.t <= se.t + 60000);
+        if(!pk) return; // belongs to an older package outside this range — nothing to move
+        pk.left--;
+        pk.byDoctor[se.doctor] = (pk.byDoctor[se.doctor] || 0) + 1;
       });
-      p.split = { pay, unit: pay.amount / pay.sessions, shares, undelivered, credited: pay.doctor };
+      p.splits = pays.map(pk=>{
+        const pay = pk.pay, unit = pay.amount / pay.sessions;
+        const shares = {};
+        let allocated = 0;
+        Object.entries(pk.byDoctor).forEach(([d, n])=>{ shares[d] = n * unit; allocated += shares[d]; });
+        const undelivered = pay.amount - allocated;
+        shares[pay.doctor] = (shares[pay.doctor] || 0) + undelivered;
+        packageRevenueAdjustments[pay.doctor] = (packageRevenueAdjustments[pay.doctor] || 0) - pay.amount;
+        Object.entries(shares).forEach(([d, amt])=>{
+          packageRevenueAdjustments[d] = (packageRevenueAdjustments[d] || 0) + amt;
+        });
+        return { pay, unit, byDoctor: pk.byDoctor, undelivered, credited: pay.doctor };
+      });
     });
     el('payrollWarnings').innerHTML = crossDoctorPatients.length === 0 ? '' : `<div style="background:#fbf0e0;border:1px solid #d9a441;border-radius:var(--radius);padding:10px 12px;margin-bottom:12px;font-size:0.8rem;">
       <div style="font-weight:700;color:#8a5a1a;margin-bottom:4px;">⚠️ Package sessions split across doctors</div>
@@ -8255,14 +8261,13 @@ async function calculatePayroll(){
       ${crossDoctorPatients.map(p=>{
         const fmtE = n => Math.round(n).toLocaleString();
         let body;
-        if(p.split){
-          const sp = p.split;
-          const lines = Object.entries(p.sessionsByDoctor).map(([doc, count])=>{
-            return `${escapeHtml(doc)}: ${count} session${count>1?'s':''} × ${fmtE(sp.unit)} = <strong>${fmtE(count * sp.unit * (Object.values(p.sessionsByDoctor).reduce((a,b)=>a+b,0) > sp.pay.sessions ? sp.pay.sessions / Object.values(p.sessionsByDoctor).reduce((a,b)=>a+b,0) : 1))} EGP</strong>`;
-          });
-          body = `<div style="color:#5b6863;font-size:0.76rem;">Package ${fmtE(sp.pay.amount)} EGP (${sp.pay.method}) ÷ ${sp.pay.sessions} sessions = ${fmtE(sp.unit)} EGP per session · payment was recorded under ${escapeHtml(sp.credited)}</div>
-          <div style="font-size:0.78rem;margin-top:2px;">${lines.join('<br>')}</div>
-          ${sp.undelivered > 0.5 ? `<div style="color:#8a938e;font-size:0.74rem;margin-top:2px;">${fmtE(sp.undelivered)} EGP covers sessions not delivered yet — kept with ${escapeHtml(sp.credited)} for now.</div>` : ''}`;
+        if(p.splits){
+          body = p.splits.map((sp, i)=>{
+            const lines = Object.entries(sp.byDoctor).map(([doc, count])=> `${escapeHtml(doc)}: ${count} session${count>1?'s':''} × ${fmtE(sp.unit)} = <strong>${fmtE(count * sp.unit)} EGP</strong>`);
+            return `<div style="${i ? 'margin-top:6px;' : ''}"><div style="color:#5b6863;font-size:0.76rem;">${p.splits.length > 1 ? `Package ${i+1}: ` : 'Package '}${fmtE(sp.pay.amount)} EGP (${sp.pay.method}) ÷ ${sp.pay.sessions} sessions = ${fmtE(sp.unit)} EGP per session · payment was recorded under ${escapeHtml(sp.credited)}</div>
+          <div style="font-size:0.78rem;margin-top:2px;">${lines.join('<br>') || '—'}</div>
+          ${sp.undelivered > 0.5 ? `<div style="color:#8a938e;font-size:0.74rem;margin-top:2px;">${fmtE(sp.undelivered)} EGP covers sessions not delivered yet — kept with ${escapeHtml(sp.credited)} for now.</div>` : ''}</div>`;
+          }).join('');
         }else{
           const doctorLines = Object.entries(p.sessionsByDoctor).map(([doc, count])=>{
             const isCredited = p.creditedTo && p.creditedTo.doctor === doc;
