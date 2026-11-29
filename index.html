@@ -11037,6 +11037,7 @@ async function loadQuickBookDoctorOptions(){
       (items || []).map(d=> `<option value="${escapeHtml(d.email)}">${escapeHtml(d.name || d.email)}</option>`).join('');
     if(current && quickBookDoctorsByEmail[current]) select.value = current;
     renderSessionList(); // re-tint the sidebar now that colors are known
+    if(typeof renderManualDoctorColorSwatches === 'function') renderManualDoctorColorSwatches(); // only free colors for a new doctor
   }catch(e){
     console.error(e);
   }
@@ -11045,7 +11046,12 @@ async function loadQuickBookDoctorOptions(){
 let manualDoctorColorId = '1';
 function renderManualDoctorColorSwatches(){
   const container = el('manualDoctorColorSwatches');
-  container.innerHTML = Object.keys(CALENDAR_COLOR_HEX).map(id=>{
+  // Only colors no doctor has yet (falls back to all when none are free).
+  const taken = new Set(Object.values(quickBookDoctorsByEmail || {}).map(d=> String((d && d.color) || '')).filter(Boolean));
+  let freeIds = Object.keys(CALENDAR_COLOR_HEX).filter(id=> !taken.has(id));
+  if(!freeIds.length) freeIds = Object.keys(CALENDAR_COLOR_HEX);
+  if(!freeIds.includes(manualDoctorColorId)) manualDoctorColorId = freeIds[0];
+  container.innerHTML = freeIds.map(id=>{
     const isSelected = manualDoctorColorId === id;
     return `<button type="button" class="manual-doctor-color-btn" data-color="${id}" title="${CALENDAR_COLOR_NAMES[id]}" style="
       width:22px;height:22px;border-radius:50%;background:${CALENDAR_COLOR_HEX[id]};cursor:pointer;
