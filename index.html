@@ -9091,6 +9091,11 @@ function renderDoctorsRoster(items){
         <button type="button" class="ghost copy-password-btn" data-email="${d.email}" title="Copy email + password so you can save it somewhere before it's gone" style="font-size:0.72rem;padding:3px 8px;display:inline-flex;align-items:center;gap:4px;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy</button>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);align-items:center;">
+        <span style="font-size:0.72rem;color:#8a938e;">Name shown in the app:</span>
+        <input type="text" class="doctor-name-input" data-email="${d.email}" value="${escapeHtml(d.name || '')}" style="font-size:0.72rem;padding:3px 6px;border:1px solid var(--line);border-radius:4px;min-width:160px;">
+        <button type="button" class="ghost doctor-name-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Rename</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);align-items:center;">
         <span style="font-size:0.72rem;color:#8a938e;">WhatsApp number (for "patient arrived" messages):</span>
         <input type="text" class="doctor-phone-input" data-email="${d.email}" value="${escapeHtml(d.phone || '')}" placeholder="01xxxxxxxxx" style="font-size:0.72rem;padding:3px 6px;border:1px solid var(--line);border-radius:4px;background:var(--paper);width:130px;">
         <button type="button" class="ghost doctor-phone-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Save</button>
@@ -9232,6 +9237,27 @@ function renderDoctorsRoster(items){
       }finally{
         btn.disabled = false;
       }
+    });
+  });
+  container.querySelectorAll('.doctor-name-btn').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const email = btn.getAttribute('data-email');
+      const input = container.querySelector(`.doctor-name-input[data-email="${email}"]`);
+      const cur = (items.find(x=> x.email === email) || {}).name || '';
+      const nn = input.value.replace(/\s+/g, ' ').trim();
+      if(!nn || nn === cur) return;
+      // The pay rules find a doctor by a keyword inside the name: do not break that link by accident.
+      if(cur && matchPayrollRule(cur) && !matchPayrollRule(nn)){ alert('This doctor has a pay rule that finds him by a word in his name ("' + matchPayrollRule(cur).keyword + '"). Keep that word in the new name, or change the pay rule first in Settings > Clinic.'); return; }
+      if(!confirm(`Change the name "${cur}" to "${nn}"?\n\nThis also updates the name on this doctor's appointments, sessions and Friday duty.`)) return;
+      btn.disabled = true;
+      try{
+        const res = await fetch(`${BACKEND_URL}/api/doctors/${encodeURIComponent(email)}/rename`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ name: nn }) });
+        const b = await res.json().catch(()=>({}));
+        if(!res.ok) throw new Error(b.error || `Server error ${res.status}`);
+        btn.textContent = 'Renamed ✓';
+        setTimeout(()=>{ loadDoctorsRoster(); }, 800);
+      }catch(e){ alert('Could not rename: ' + (e.message || e)); }
+      btn.disabled = false;
     });
   });
   container.querySelectorAll('.doctor-phone-btn').forEach(btn=>{
