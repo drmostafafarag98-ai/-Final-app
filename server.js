@@ -4754,12 +4754,12 @@ async function computeBookingSlots(settings, doc, ymd) {
   } catch (e) { /* table not created yet: nothing is blocked */ }
   const earliest = Date.now() + settings.min_lead_hours * 3600000;
   // "Keep the day together" (on unless the clinic turns it off): once the doctor has visits that day,
-  // patients only see times inside that block (gaps between visits) or the slot right before the first
-  // / right after the last one. When that slot fills, the next one opens. An empty day shows every time.
+  // patients only see times inside that block (gaps between visits) or the TWO slots right before the first
+  // and the TWO right after the last one. When those fill, the next ones open. An empty day shows every time.
   let near = null;
   if (settings.compact !== false && busy.length) {
     const first = Math.min(...busy.map(b => b[0])), last = Math.max(...busy.map(b => b[1]));
-    near = [first - step * 60000, last + step * 60000];
+    near = [first - 2 * step * 60000, last + 2 * step * 60000];
   }
   const out = [];
   for (const [from, to] of ranges) {
