@@ -4330,21 +4330,58 @@ async function loadFridayDuty(){
         else status='<span style="color:#5b6863;">Telegram will be sent 3 days before</span>';
         status += wa;
       }
+      let payBox='';
+      if(d && ('pay_amount' in d)){
+        const paidTo=d.paid_to_name||d.doctor_name||'';
+        const popts=docs.filter(x=>x.role!=='owner').map(x=>`<option value="${escapeHtml(x.name)}"${x.name===paidTo?' selected':''}>${escapeHtml(x.name)}</option>`).join('');
+        payBox=`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:0.76rem;color:#5b6863;">
+          <span>Pay</span><input type="number" min="0" inputmode="decimal" class="fd-pay" value="${d.pay_amount==null?'':d.pay_amount}" placeholder="EGP" style="width:80px;padding:6px;border:1px solid var(--line);border-radius:8px;">
+          <span>Transport</span><input type="number" min="0" inputmode="decimal" class="fd-trn" value="${d.transport_amount==null?'':d.transport_amount}" placeholder="EGP" style="width:80px;padding:6px;border:1px solid var(--line);border-radius:8px;">
+          <span>Paid to</span><select class="fd-to" style="padding:6px;border:1px solid var(--line);border-radius:8px;font-size:0.76rem;">${popts}</select>
+          <button type="button" class="ghost fd-paysave" data-date="${date}" data-ev="${ev}" style="font-size:0.75rem;padding:6px 10px;">Save</button></div>`;
+      }
       const tag = two ? `<div style="font-size:0.72rem;font-weight:700;color:#5b6863;text-transform:uppercase;letter-spacing:0.04em;margin:${ev==='main'?'0':'10px'} 0 4px;">${ev==='football'?(three?'American football · doctor 1':'American football'):(ev==='football2'?'American football · doctor 2':'Frisbee')}</div>` : '';
       return `${tag}<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <select class="fd-sel" data-date="${date}" data-ev="${ev}" style="padding:8px;border:1px solid var(--line);border-radius:8px;font-size:0.82rem;min-width:170px;">${opts}</select>
           ${d?`<button type="button" class="ghost fd-wa" data-date="${date}" data-ev="${ev}" style="font-size:0.75rem;padding:6px 10px;">Send on WhatsApp</button>`:''}
           ${d?`<button type="button" class="ghost fd-send" data-date="${date}" data-ev="${ev}" style="font-size:0.75rem;padding:6px 10px;">Send on Telegram now</button>`:''}
           <span style="font-size:0.76rem;">${status}</span>
-        </div>`;
+        </div>${payBox}`;
     };
-    list.innerHTML=fdNextFridays(26).map(date=>{
+    // Monthly summary of what the owner typed in for each event day (the owner himself is never paid here).
+    const allDuty=[...(data.duties||[]).map(d=>({...d,_ev:'Frisbee'})),...(data.football_duties||[]).map(d=>({...d,_ev:'American football'})),...(data.football2_duties||[]).map(d=>({...d,_ev:'American football'}))]
+      .filter(d=> (d.pay_amount>0 || d.transport_amount>0));
+    const monthsSet=[...new Set(allDuty.map(d=>String(d.duty_date).slice(0,7)))].sort().reverse();
+    const curM=window.__fdMonth && monthsSet.includes(window.__fdMonth) ? window.__fdMonth : (monthsSet[0]||'');
+    let sumHtml='';
+    if(monthsSet.length){
+      const byPayee={};
+      allDuty.filter(d=>String(d.duty_date).slice(0,7)===curM).forEach(d=>{
+        const who=d.paid_to_name||d.doctor_name||'?';
+        const dr=docs.find(x=>x.name===who); if(dr && dr.role==='owner') return;
+        (byPayee[who]=byPayee[who]||[]).push(d);
+      });
+      const tot=a=>a.reduce((n,d)=>n+(Number(d.pay_amount)||0)+(Number(d.transport_amount)||0),0);
+      const body=Object.keys(byPayee).sort().map(w=>`<div style="padding:6px 0;border-bottom:1px solid var(--line);"><div style="display:flex;justify-content:space-between;font-weight:700;font-size:0.84rem;"><span>${escapeHtml(w)}</span><span>${tot(byPayee[w]).toLocaleString('en-US')} EGP</span></div>${byPayee[w].map(d=>`<div style="font-size:0.74rem;color:#5b6863;">${new Date(String(d.duty_date).slice(0,10)+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · ${d._ev} · pay ${Number(d.pay_amount)||0} + transport ${Number(d.transport_amount)||0}</div>`).join('')}</div>`).join('')||'<div style="font-size:0.78rem;color:#8a938e;">Nothing entered for this month.</div>';
+      sumHtml=`<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px;background:var(--paper);"><div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px;"><b style="font-size:0.85rem;">Event pay (pay + transport)</b><select id="fdMonthSel" style="padding:6px;border:1px solid var(--line);border-radius:8px;font-size:0.78rem;">${monthsSet.map(m=>`<option value="${m}"${m===curM?' selected':''}>${m}</option>`).join('')}</select></div>${body}</div>`;
+    }
+    list.innerHTML=sumHtml+fdNextFridays(26).map(date=>{
       const label=new Date(date+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'short',timeZone:'UTC'});
       return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;">
         <div style="font-weight:700;font-size:0.85rem;margin-bottom:6px;">${label}</div>
         ${row(date,'main')}${two?row(date,'football'):''}${two&&three?row(date,'football2'):''}</div>`;
     }).join('');
     const q=ev=> ev==='main' ? '' : '?event='+ev;
+    const ms=document.getElementById('fdMonthSel'); if(ms) ms.onchange=()=>{ window.__fdMonth=ms.value; loadFridayDuty(); };
+    list.querySelectorAll('.fd-paysave').forEach(btn=> btn.addEventListener('click', async ()=>{
+      const box=btn.parentElement;
+      try{
+        const r=await fetch(`${BACKEND_URL}/api/friday-duty/${btn.dataset.date}/pay${q(btn.dataset.ev)}`,{method:'PATCH',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({pay:box.querySelector('.fd-pay').value,transport:box.querySelector('.fd-trn').value,paidTo:box.querySelector('.fd-to').value})});
+        const b=await r.json().catch(()=>({}));
+        if(!r.ok) throw new Error(b.error||`Server error ${r.status}`);
+        loadFridayDuty();
+      }catch(e){ alert('Could not save: '+e.message); }
+    }));
     list.querySelectorAll('.fd-sel').forEach(sel=> sel.addEventListener('change', async ()=>{
       const date=sel.dataset.date, ev=sel.dataset.ev;
       try{
