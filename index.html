@@ -4343,7 +4343,7 @@ async function loadFridayDuty(){
       let payBox='';
       if(d && ('pay_amount' in d)){
         const paidTo=d.paid_to_name||d.doctor_name||'';
-        const popts=docs.filter(x=>x.role!=='owner').map(x=>`<option value="${escapeHtml(x.name)}"${x.name===paidTo?' selected':''}>${escapeHtml(x.name)}</option>`).join('');
+        const popts=docs.map(x=>`<option value="${escapeHtml(x.name)}"${x.name===paidTo?' selected':''}>${escapeHtml(x.name)}</option>`).join('');
         payBox=`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:0.76rem;color:#5b6863;">
           <span>Pay</span><input type="number" min="0" inputmode="decimal" class="fd-pay" value="${d.pay_amount==null?'':d.pay_amount}" placeholder="EGP" style="width:80px;padding:6px;border:1px solid var(--line);border-radius:8px;">
           <span>Transport</span><input type="number" min="0" inputmode="decimal" class="fd-trn" value="${d.transport_amount==null?'':d.transport_amount}" placeholder="EGP" style="width:80px;padding:6px;border:1px solid var(--line);border-radius:8px;">
@@ -4358,7 +4358,7 @@ async function loadFridayDuty(){
           <span style="font-size:0.76rem;">${status}</span>
         </div>${payBox}`;
     };
-    // Monthly summary of what the owner typed in for each event day (the owner himself is never paid here).
+    // Monthly summary of what the owner typed in for each event day (nobody gets anything unless an amount is typed).
     const allDuty=[...(data.duties||[]).map(d=>({...d,_ev:'Frisbee'})),...(data.football_duties||[]).map(d=>({...d,_ev:'American football'})),...(data.football2_duties||[]).map(d=>({...d,_ev:'American football'}))]
       .filter(d=> (d.pay_amount>0 || d.transport_amount>0));
     const monthsSet=[...new Set(allDuty.map(d=>String(d.duty_date).slice(0,7)))].sort().reverse();
@@ -4368,7 +4368,6 @@ async function loadFridayDuty(){
       const byPayee={};
       allDuty.filter(d=>String(d.duty_date).slice(0,7)===curM).forEach(d=>{
         const who=d.paid_to_name||d.doctor_name||'?';
-        const dr=docs.find(x=>x.name===who); if(dr && dr.role==='owner') return;
         (byPayee[who]=byPayee[who]||[]).push(d);
       });
       const tot=a=>a.reduce((n,d)=>n+(Number(d.pay_amount)||0)+(Number(d.transport_amount)||0),0);
@@ -8124,7 +8123,7 @@ async function calculatePayroll(){
     const adjByKey = {};
     adjRows.forEach(a=>{ const rl = matchPayrollRule(a.doctor_name) || PAYROLL_RULES.find(r=> r.label === a.doctor_name); const k = rl ? rl.label : a.doctor_name; adjByKey[k] = (adjByKey[k] || 0) + parseFloat(a.amount || 0); });
     renderPayrollAdjustments(adjRows, fromVal, toVal);
-    // Friday event pay + transport typed on the Friday duty page: added to the doctor it was paid to (the owner is never paid here).
+    // Friday event pay + transport typed on the Friday duty page: added to the doctor it was paid to. Partners get nothing unless an amount is typed for them.
     const eventByKey = {}, eventUnmatched = {};
     try{
       const er = await fetch(`${BACKEND_URL}/api/friday-duty`, { headers: authHeader() });
@@ -8136,8 +8135,6 @@ async function calculatePayroll(){
           const amt = (Number(d.pay_amount) || 0) + (Number(d.transport_amount) || 0);
           if(day < fromVal || day > toVal || !(amt > 0)) return;
           const who = d.paid_to_name || d.doctor_name || '';
-          const dr = (ed.doctors||[]).find(x=> x.name === who);
-          if(dr && dr.role === 'owner') return;
           const rl = matchPayrollRule(who) || PAYROLL_RULES.find(r=> r.label === who);
           if(rl) eventByKey[rl.label] = (eventByKey[rl.label] || 0) + amt;
           else eventUnmatched[who || '?'] = (eventUnmatched[who || '?'] || 0) + amt;
