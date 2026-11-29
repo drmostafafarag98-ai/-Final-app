@@ -8021,6 +8021,39 @@ function renderPayrollAdjustments(rows, fromVal, toVal){
     try{ await fetch(`${BACKEND_URL}/api/payroll-adjustments/${encodeURIComponent(b.dataset.id)}`, { method:'DELETE', headers: authHeader() }); calculatePayroll(); }catch(e){ alert('Could not delete.'); }
   });
 }
+function pkgSplitTag(p, fromVal, toVal){ return 'Package split: ' + String(p.displayName || '').slice(0, 60) + ' [' + fromVal + '..' + toVal + ']'; }
+// How much each doctor's PAY changes when package revenue moves: revenue moved x that doctor's share.
+// Per-session doctors are paid per session, so nothing changes for them.
+function pkgSplitPayDeltas(p){
+  const out = [], lines = [];
+  Object.entries(p.shifts || {}).forEach(([d, rev])=>{
+    const rule = PAYROLL_RULES.find(r=> r.label === d);
+    if(!rule || Math.abs(rev) < 0.5) return;
+    let sh = null;
+    if(rule.kind === 'partner') sh = rule.share != null ? rule.share : 0.5;
+    else if(rule.kind === 'revenue_share') sh = rule.share != null ? rule.share : 0.5;
+    if(sh == null) return;
+    const amt = Math.round(rev * sh);
+    if(!amt) return;
+    out.push({ doctor: d, amount: amt });
+    lines.push(`${d}: ${amt > 0 ? '+' : ''}${amt.toLocaleString()} EGP pay`);
+  });
+  return { out, lines };
+}
+async function applyPackageSplit(p, fromVal, toVal, btn){
+  if(!p) return;
+  const pd = pkgSplitPayDeltas(p);
+  if(!pd.out.length){ alert('This split does not change anyone\u2019s pay.'); return; }
+  if(!confirm('Apply to payroll for ' + p.displayName + '?\n\n' + pd.lines.join('\n') + '\n\nIt is saved as adjustments you can delete later.')) return;
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try{
+    for(const x of pd.out){
+      const r = await fetch(`${BACKEND_URL}/api/payroll-adjustments`, { method:'POST', headers: Object.assign({'Content-Type':'application/json'}, authHeader()), body: JSON.stringify({ doctorName: x.doctor, amount: x.amount, date: toVal, note: pkgSplitTag(p, fromVal, toVal) }) });
+      const d = await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error || 'Server error ' + r.status);
+    }
+    calculatePayroll();
+  }catch(e){ btn.disabled = false; btn.textContent = 'Apply this split to payroll'; alert('Could not save: ' + (e.message || e) + '\nIf some lines were saved, delete them from the Adjustments list before trying again.'); }
+}
 async function addPayrollAdjustment(){
   const st = el('adjStatus'), amount = parseFloat(el('adjAmount').value), date = el('payrollToInput').value;
   if(!el('adjDoctor').value || !amount || !date){ st.style.color = 'var(--danger)'; st.textContent = 'Pick the dates, a doctor and an amount.'; return; }
@@ -8212,6 +8245,7 @@ async function calculatePayroll(){
         }
       }
     });
+    Object.keys(packageDoctorsByPatient).forEach(k=>{ packageDoctorsByPatient[k].__k = k; });
     const crossDoctorPatients = Object.values(packageDoctorsByPatient).filter(p=> Object.keys(p.sessionsByDoctor).length > 1);
 
     // INFORMATION ONLY (not applied to payroll): how each shared package's
@@ -8241,6 +8275,7 @@ async function calculatePayroll(){
         pk.left--;
         pk.byDoctor[se.doctor] = (pk.byDoctor[se.doctor] || 0) + 1;
       });
+      p.shifts = {};
       p.splits = pays.map(pk=>{
         const pay = pk.pay, unit = pay.amount / pay.sessions;
         const shares = {};
@@ -8249,15 +8284,17 @@ async function calculatePayroll(){
         const undelivered = pay.amount - allocated;
         shares[pay.doctor] = (shares[pay.doctor] || 0) + undelivered;
         packageRevenueAdjustments[pay.doctor] = (packageRevenueAdjustments[pay.doctor] || 0) - pay.amount;
+        p.shifts[pay.doctor] = (p.shifts[pay.doctor] || 0) - pay.amount;
         Object.entries(shares).forEach(([d, amt])=>{
           packageRevenueAdjustments[d] = (packageRevenueAdjustments[d] || 0) + amt;
+          p.shifts[d] = (p.shifts[d] || 0) + amt;
         });
         return { pay, unit, byDoctor: pk.byDoctor, undelivered, credited: pay.doctor };
       });
     });
     el('payrollWarnings').innerHTML = crossDoctorPatients.length === 0 ? '' : `<div style="background:#fbf0e0;border:1px solid #d9a441;border-radius:var(--radius);padding:10px 12px;margin-bottom:12px;font-size:0.8rem;">
       <div style="font-weight:700;color:#8a5a1a;margin-bottom:4px;">⚠️ Package sessions split across doctors</div>
-      <div style="color:#5b6863;margin-bottom:8px;">These patients' package sessions were seen by more than one doctor. Below is how the package money <strong>would</strong> split by sessions delivered (price ÷ sessions = value of one session). <strong>For information only — it is NOT included in the payroll numbers.</strong> Adjust by hand if you want to share it.</div>
+      <div style="color:#5b6863;margin-bottom:8px;">These patients' package sessions were seen by more than one doctor. Below is how the package money <strong>would</strong> split by sessions delivered (price ÷ sessions = value of one session). <strong>It is NOT in the payroll numbers until you press “Apply this split to payroll” under a patient.</strong> Applying saves adjustments to each doctor’s pay (revenue moved × that doctor’s share), and you can delete them anytime.</div>
       ${crossDoctorPatients.map(p=>{
         const fmtE = n => Math.round(n).toLocaleString();
         let body;
@@ -8275,12 +8312,25 @@ async function calculatePayroll(){
           }).join(' · ');
           body = `<div style="color:#5b6863;font-size:0.76rem;">${doctorLines}</div><div style="color:#a33d3d;font-size:0.74rem;margin-top:2px;">${escapeHtml(p.splitNote || '')}</div>`;
         }
+        let applyHtml = '';
+        if(p.splits){
+          const tag = pkgSplitTag(p, fromVal, toVal);
+          const done = (adjRows || []).filter(a=> String(a.note || '').indexOf(tag) === 0);
+          if(done.length){
+            applyHtml = `<div style="margin-top:6px;font-size:0.76rem;color:#1b8a4a;">✓ Applied to payroll (${done.map(a=> escapeHtml(a.doctor_name) + ' ' + (a.amount > 0 ? '+' : '') + Math.round(a.amount)).join(', ')} EGP). To undo, delete these lines in the Adjustments list below.</div>`;
+          }else{
+            const pd = pkgSplitPayDeltas(p);
+            applyHtml = `<div style="margin-top:6px;"><button type="button" class="pkg-split-apply btn-secondary" data-key="${escapeHtml(p.__k)}" style="font-size:0.76rem;padding:5px 10px;">Apply this split to payroll</button>
+              <div style="font-size:0.72rem;color:#8a938e;margin-top:3px;">${pd.lines.length ? pd.lines.map(escapeHtml).join(' · ') : 'No change to anyone\u2019s pay (paid per session).'}</div></div>`;
+          }
+        }
         return `<div style="padding:4px 0;border-top:1px solid #eddcb8;">
           <strong>${escapeHtml(p.displayName)}</strong>
-          ${body}
+          ${body}${applyHtml}
         </div>`;
       }).join('')}
     </div>`;
+    el('payrollWarnings').querySelectorAll('.pkg-split-apply').forEach(b=> b.onclick = ()=> applyPackageSplit(packageDoctorsByPatient[b.dataset.key], fromVal, toVal, b));
 
     const revenueByKey = {};
     const sessionsByKey = {};
