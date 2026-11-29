@@ -9463,9 +9463,16 @@ const CALENDAR_COLOR_HEX = {
   '7':'#039be5','8':'#616161','9':'#3f51b5','10':'#0b8043','11':'#d50000'
 };
 
+// Colors another doctor already has are hidden, so a new doctor can only pick a free one (his own current color always stays).
+function freeColorIds(takenByOthers, current){
+  const ids = Object.keys(CALENDAR_COLOR_HEX).filter(id=> id === current || !takenByOthers.has(id));
+  return ids.length > 1 ? ids : Object.keys(CALENDAR_COLOR_HEX);
+}
 function renderDoctorColorSwatches(){
   const container = el('doctorColorSwatches');
-  container.innerHTML = Object.keys(CALENDAR_COLOR_HEX).map(id=>{
+  const me = String((signedInDoctor && signedInDoctor.email) || '').toLowerCase();
+  const takenByOthers = new Set(Object.entries(quickBookDoctorsByEmail || {}).filter(([em])=> String(em).toLowerCase() !== me).map(([, d])=> String((d && d.color) || '')).filter(Boolean));
+  container.innerHTML = freeColorIds(takenByOthers, doctorColorId).map(id=>{
     const isSelected = doctorColorId === id;
     const hex = CALENDAR_COLOR_HEX[id];
     const chk = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -9516,7 +9523,8 @@ async function loadDoctorColorsRoster(){
 function renderDoctorColorsRoster(items){
   const container = el('doctorColorsList');
   container.innerHTML = items.map(d=>{
-    const swatches = Object.keys(CALENDAR_COLOR_HEX).map(id=>{
+    const taken = new Set(items.filter(o=> o.email !== d.email).map(o=> String(o.color || '')).filter(Boolean));
+    const swatches = freeColorIds(taken, d.color).map(id=>{
       const isSelected = d.color === id;
       return `<button type="button" class="doctor-color-btn" data-email="${escapeHtml(d.email)}" data-color="${id}" title="${CALENDAR_COLOR_NAMES[id]}" style="
         width:26px;height:26px;border-radius:50%;background:${CALENDAR_COLOR_HEX[id]};cursor:pointer;
