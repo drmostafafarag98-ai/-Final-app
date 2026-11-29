@@ -3939,6 +3939,42 @@ app.post('/api/doctors/:email/phone', requireOwnerOrPermission('manage_team'), a
   }
 });
 
+// ---- POST /api/doctors/:email/rename ----
+// Owner changes a doctor's display name. The name is also copied as text onto appointments, sessions, Friday duty rows and
+// closed times, so those copies are updated too; otherwise the doctor's old visits would stay under the old name.
+app.post('/api/doctors/:email/rename', requireOwnerOrPermission('manage_team'), async (req, res) => {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) return res.status(500).json({ error: 'Server is missing SUPABASE_URL or SUPABASE_SERVICE_KEY.' });
+  const newName = String((req.body && req.body.name) || '').replace(/\s+/g, ' ').trim();
+  if (newName.length < 2 || newName.length > 80) return res.status(400).json({ error: 'Type the full name (2 to 80 letters).' });
+  const H = { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json' };
+  try {
+    const email = String(req.params.email || '').trim().toLowerCase();
+    const dr = await (await fetch(`${SUPABASE_URL}/rest/v1/doctors?select=email,name&order=name.asc`, { headers: H })).json();
+    const list = Array.isArray(dr) ? dr : [];
+    const me = list.find(d => String(d.email).toLowerCase() === email);
+    if (!me) return res.status(404).json({ error: 'Doctor not found.' });
+    const oldName = me.name || '';
+    if (oldName === newName) return res.json({ ok: true, name: newName, changed: false });
+    if (list.some(d => String(d.email).toLowerCase() !== email && String(d.name || '').toLowerCase() === newName.toLowerCase())) return res.status(409).json({ error: 'Another doctor already has that name.' });
+    const up = await fetch(`${SUPABASE_URL}/rest/v1/doctors?email=eq.${encodeURIComponent(me.email)}`, { method: 'PATCH', headers: { ...H, Prefer: 'return=minimal' }, body: JSON.stringify({ name: newName }) });
+    if (!up.ok) return res.status(500).json({ error: 'Could not save the new name.' });
+    const copies = [['appointments', 'doctor_name'], ['sessions', 'doctor_name'], ['friday_duty', 'doctor_name'], ['friday_duty_football', 'doctor_name'], ['friday_duty_football2', 'doctor_name'],
+      ['friday_duty', 'paid_to_name'], ['friday_duty_football', 'paid_to_name'], ['friday_duty_football2', 'paid_to_name'], ['doctor_time_blocks', 'doctor_name']];
+    const done = [];
+    for (const [table, col] of copies) {
+      try {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${col}=eq.${encodeURIComponent(oldName)}`, { method: 'PATCH', headers: { ...H, Prefer: 'return=minimal' }, body: JSON.stringify({ [col]: newName }) });
+        if (r.ok) done.push(`${table}.${col}`);
+      } catch (e) { /* table or column not there: nothing to update */ }
+    }
+    console.log(`[rename-doctor] ${oldName} -> ${newName}; updated: ${done.join(', ')}`);
+    res.json({ ok: true, name: newName, oldName, changed: true, updated: done });
+  } catch (err) {
+    console.error('Rename doctor error:', err);
+    res.status(500).json({ error: 'Failed to rename: ' + err.message });
+  }
+});
+
 // ---- POST /api/doctors/:email/permissions ----
 // Owner sets the granular permissions object for a team member. Body is
 // the full set of booleans, e.g. { view_payments: true, send_whatsapp:
