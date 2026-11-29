@@ -8745,14 +8745,26 @@ function setWithdrawalMethod(method){
   });
 }
 
-function populateWithdrawalDoctorSelect(){
+async function populateWithdrawalDoctorSelect(){
   const select = el('withdrawalDoctorSelect');
-  if(select.options.length > 0) return;
-  select.innerHTML = PAYROLL_RULES.map(r=> `<option value="${escapeHtml(r.label)}">${escapeHtml(r.label)}</option>`).join('');
+  if(!Object.keys(quickBookDoctorsByEmail || {}).length){ try{ await loadQuickBookDoctorOptions(); }catch(e){} }
+  // Doctors with a pay rule first, then any other doctor (e.g. a new hire with no rule yet).
+  const names = PAYROLL_RULES.map(r=> r.label);
+  Object.values(quickBookDoctorsByEmail || {}).forEach(d=>{
+    const n = d && d.name; if(!n) return;
+    if(matchPayrollRule(n) || names.includes(n)) return;
+    names.push(n);
+  });
+  const prev = select.value;
+  const key = names.join('|');
+  if(select.dataset.key === key) return;
+  select.dataset.key = key;
+  select.innerHTML = names.map(n=> `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+  if(prev && names.includes(prev)) select.value = prev;
 }
 
 async function loadWithdrawals(){
-  populateWithdrawalDoctorSelect();
+  await populateWithdrawalDoctorSelect();
   const range = financeMonthRange();
   const monthStart = range.start;
   const monthEndStr = range.end;
