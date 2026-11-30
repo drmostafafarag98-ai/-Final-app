@@ -132,6 +132,8 @@
         <div class="sum total" style="border-top:1px solid #EFECE4;padding-top:10px"><span>هتدفع كاش (تقريباً)</span><b id="dTot"></b></div>
         <div class="hint" style="text-align:right" id="dDel"></div>
       </div>
+      <a class="big center hide" id="dWa" href="#" target="_blank" rel="noopener" style="background:#1F8F4E;text-decoration:none">ابعت الطلب للمحل على واتساب</a>
+      <div class="hint hide" id="dWaHint" style="margin-top:-6px">هيفتح واتساب والطلب مكتوب جاهز، دوس إرسال بس.</div>
       <a class="outline hide" id="dCall" href="#">كلّم المحل</a>
       <button class="link" id="dBack">ارجع للمحل</button>
     </div>
@@ -265,7 +267,22 @@
 
   // ----- order status -----
   const STEPS = [['new', 'اتبعت للمحل'], ['preparing', 'بيتجهز'], ['sent', 'في السكة ليك']];
+  function waNumber(){ const d = toLatin(S.phone).replace(/\D/g, ''); return /^01\d{9}$/.test(d) ? '2' + d : (d.length >= 10 ? d : ''); }
+  function waText(o, me){
+    const L = (o.items || []).map((l) => '- ' + qtyTxt(Number(l.qty), l.unit) + ' ' + l.name + ' (' + money(l.line) + ')');
+    return ['طلب جديد رقم ' + ar(o.id) + ' من ' + S.shop_name, '',
+      'الاسم: ' + (me.name || ''), 'الموبايل: ' + (me.phone || ''), 'العنوان: ' + (me.address || ''), '']
+      .concat(L, ['', 'الخضار: ' + money(o.subtotal), 'التوصيل: ' + money(o.delivery_fee), 'الإجمالي تقريباً: ' + money(o.total)],
+              me.note ? ['', 'ملاحظة: ' + me.note] : []).join('\n');
+  }
+  function showWa(o){
+    const num = waNumber(), last = ls.get('makka_last', {}) || {}, me = last.me || ls.get('makka_me', {});
+    const on = !!num && o.status !== 'cancelled';
+    $('dWa').classList.toggle('hide', !on); $('dWaHint').classList.toggle('hide', !on);
+    if (on) $('dWa').href = 'https://wa.me/' + num + '?text=' + encodeURIComponent(waText(o, me));
+  }
   function showOrder(o){
+    showWa(o);
     $('dNo').textContent = ar(o.id);
     $('dTot').textContent = money(o.total);
     $('dDel').textContent = 'شامل التوصيل ' + money(o.delivery_fee) + ' · الحساب النهائي على حسب الميزان';
@@ -330,7 +347,7 @@
     try {
       const items = cartLines().map((l) => ({ id: l.p.id, qty: l.q }));
       const r = await rpc('shop_place_order', { p_items: items, p_name: name, p_phone: phone, p_address: address, p_note: note });
-      ls.set('makka_last', { token: r.token, at: Date.now() });
+      ls.set('makka_last', { token: r.token, at: Date.now(), me: { name, phone, address, note } });
       cart = {}; saveCart(); $('fNote').value = '';
       busy = false;
       await openOrder(r.token);
