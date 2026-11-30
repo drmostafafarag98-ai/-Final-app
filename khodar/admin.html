@@ -67,10 +67,12 @@
     <label class="f">كلمة السر<input id="pass" type="password" autocomplete="current-password"></label>
     <button class="btn" id="loginBtn">دخول</button>
     <div class="err hide" id="loginErr"></div>
+    <div class="ok hide" id="demoLogin" style="background:#FFF6E0;color:#6B4E00;line-height:1.7">دي نسخة تجريبية. كلمة السر: <b>1234</b><br><a href="./" style="color:#6B4E00;font-weight:800">أو ارجع لصفحة الزبون ←</a></div>
   </section>
 
   <section id="vOrders" class="hide">
     <h1>الطلبات</h1>
+    <div class="ok hide" id="demoOrders" style="background:#FFF6E0;color:#6B4E00;margin:6px 0;line-height:1.7">نسخة تجريبية: اعمل طلب من <a href="./" style="color:#6B4E00;font-weight:800">صفحة الزبون</a> وارجع هنا هتلاقيه.</div>
     <div class="muted" id="ordersHint">بتتحدّث لوحدها كل شوية. سيب الصفحة مفتوحة وهتسمع صوت مع كل طلب جديد.</div>
     <button class="btn ghost hide" id="notifBtn" style="margin-top:10px;width:100%">شغّل التنبيهات على الموبايل ده</button>
     <div class="chips" id="oTabs"></div>
@@ -106,6 +108,7 @@
       <label class="f">كلمة سر جديدة (٦ حروف أو أكتر)<input id="sPass" type="password" autocomplete="new-password"></label>
       <button class="btn ghost" id="savePass">غيّر كلمة السر</button>
       <button class="btn danger" id="logout">خروج من الموبايل ده</button>
+      <button class="btn ghost hide" id="demoReset">ابدأ التجربة من الأول</button>
     </div>
   </section>
 </div>
@@ -138,6 +141,7 @@
 </div></div>
 
 <script src="art.js"></script>
+<script src="demo.js"></script>
 <script>
 (function(){
   const SB_URL = 'https://qprxyvvtqhtdzidzrcwi.supabase.co';
@@ -157,11 +161,13 @@
     if (m < 1) return 'دلوقتي'; if (m < 60) return 'من ' + ar(m) + ' دقيقة'; const h = Math.round(m / 60); if (h < 24) return 'من ' + ar(h) + ' ساعة';
     return new Date(t).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }); };
 
-  let PASS = ls.get('makka_admin'), D = { settings: {}, products: [], orders: [] };
-  let view = 'orders', oTab = 'new', pTab = 'الكل', seen = new Set(JSON.parse(ls.get('makka_seen') || '[]')), first = true, editing = null, eImg = '';
+  let PASS = ls.get('khodar_admin'), D = { settings: {}, products: [], orders: [] };
+  let view = 'orders', oTab = 'new', pTab = 'الكل', seen = new Set(JSON.parse(ls.get('khodar_seen') || '[]')), first = true, editing = null, eImg = '';
 
   function toast(t){ const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
+  const DEMO = !!(window.shopDemo && shopDemo.on);
   async function rpc(fn, body){
+    if (DEMO) { const j = await shopDemo.rpc(fn, body); if (j && j.error === 'auth') { logout('كلمة السر غلط'); throw new Error('auth'); } return j; }
     const r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, body: JSON.stringify(body || {}) });
     const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch(e){}
@@ -169,7 +175,7 @@
     if (j && j.error === 'auth') { logout('كلمة السر اتغيرت أو غلط، ادخل تاني'); throw new Error('auth'); }
     return j;
   }
-  function logout(msg){ PASS = ''; ls.set('makka_admin', ''); show('login'); if (msg) { $('loginErr').textContent = msg; $('loginErr').classList.remove('hide'); } }
+  function logout(msg){ PASS = ''; ls.set('khodar_admin', ''); show('login'); if (msg) { $('loginErr').textContent = msg; $('loginErr').classList.remove('hide'); } }
 
   function show(v){
     view = v;
@@ -211,7 +217,7 @@
   }
 
   // ---------- products ----------
-  function thumb(p){ return (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="">' : '<span class="art" aria-hidden="true">' + makkaArt(p.name, p.category) + '</span>'); }
+  function thumb(p){ return (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="">' : '<span class="art" aria-hidden="true">' + shopArt(p.name, p.category) + '</span>'); }
   function renderPrices(){
     const cats = ['الكل', 'ظاهر للزباين', 'مش ظاهر'].concat([...new Set(D.products.map((p) => p.category))]);
     $('pTabs').innerHTML = cats.map((c) => '<button class="chip' + (c === pTab ? ' on' : '') + '" data-ptab="' + esc(c) + '">' + esc(c) + '</button>').join('');
@@ -256,13 +262,13 @@
   function alertNew(){
     const fresh = D.orders.filter((o) => o.status === 'new' && !seen.has(o.id));
     D.orders.forEach((o) => seen.add(o.id));
-    ls.set('makka_seen', JSON.stringify([...seen].slice(-300)));
+    ls.set('khodar_seen', JSON.stringify([...seen].slice(-300)));
     if (first) { first = false; return; }
     if (!fresh.length) return;
     beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     toast('طلب جديد من ' + fresh[0].name);
     try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden)
-      new Notification('طلب جديد', { body: fresh.map((o) => o.name + ' · ' + money(o.total)).join('\n'), tag: 'makka-order' }); } catch(e){}
+      new Notification('طلب جديد', { body: fresh.map((o) => o.name + ' · ' + money(o.total)).join('\n'), tag: 'khodar-order' }); } catch(e){}
   }
   function notifUi(){ const b = $('notifBtn'); b.classList.toggle('hide', !('Notification' in window) || Notification.permission !== 'default'); }
   $('notifBtn').onclick = () => { try { Notification.requestPermission().then(notifUi); } catch(e){} beep(); };
@@ -279,7 +285,7 @@
     try {
       const ok = await rpc('shop_admin_login', { p_pass: p });
       if (!ok) throw new Error('كلمة السر غلط');
-      PASS = p; ls.set('makka_admin', p); $('pass').value = ''; show('orders'); await refresh(); notifUi();
+      PASS = p; ls.set('khodar_admin', p); $('pass').value = ''; show('orders'); await refresh(); notifUi();
     } catch(e) { $('loginErr').textContent = e.message; $('loginErr').classList.remove('hide'); }
     $('loginBtn').disabled = false;
   };
@@ -327,7 +333,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.price) e.target.blur(); });
 
   // ---------- product sheet ----------
-  function setThumb(){ $('eThumb').innerHTML = eImg ? '<img src="' + esc(eImg) + '" alt="">' : '<span class="art" aria-hidden="true" style="font-size:48px">' + makkaArt($('eName').value, $('eCat').value) + '</span>'; $('eNoImg').classList.toggle('hide', !eImg); }
+  function setThumb(){ $('eThumb').innerHTML = eImg ? '<img src="' + esc(eImg) + '" alt="">' : '<span class="art" aria-hidden="true" style="font-size:48px">' + shopArt($('eName').value, $('eCat').value) + '</span>'; $('eNoImg').classList.toggle('hide', !eImg); }
   function openEdit(p){
     editing = p || null; eImg = p ? p.image_url : '';
     $('eTitle').textContent = p ? 'تعديل ' + p.name : 'صنف جديد';
@@ -356,6 +362,7 @@
     $('eSave').disabled = true; $('eThumb').textContent = '…';
     try {
       const data = await shrink(f);
+      if (DEMO) { eImg = data; setThumb(); $('eSave').disabled = false; return; }
       const r = await fetch(SB_URL + '/functions/v1/shop-upload', { method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, body: JSON.stringify({ pass: PASS, image: data }) });
       const j = await r.json().catch(() => ({}));
@@ -394,12 +401,16 @@
   };
   $('savePass').onclick = async () => {
     const np = $('sPass').value; if (np.length < 6) { toast('كلمة السر لازم ٦ حروف أو أكتر'); return; }
-    if (await saveSettings({ new_password: np }, 'كلمة السر اتغيرت')) { PASS = np; ls.set('makka_admin', np); $('sPass').value = ''; }
+    if (await saveSettings({ new_password: np }, 'كلمة السر اتغيرت')) { PASS = np; ls.set('khodar_admin', np); $('sPass').value = ''; }
   };
   $('logout').onclick = () => { if (confirm('تخرج من الموبايل ده؟')) logout(); };
   $('copyLink').onclick = async () => { try { await navigator.clipboard.writeText(SHOP_URL); toast('اتنسخ'); } catch(e){ prompt('انسخ اللينك:', SHOP_URL); } };
 
   // ---------- start ----------
+  if (DEMO) {
+    ['demoLogin', 'demoOrders', 'demoReset'].forEach((id) => $(id).classList.remove('hide'));
+    $('demoReset').onclick = () => { if (confirm('ترجّع كل الأسعار والطلبات زي ما كانت في الأول؟')) { shopDemo.reset(); location.reload(); } };
+  }
   if (PASS) { show('orders'); refresh(); notifUi(); } else show('login');
   setInterval(refresh, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

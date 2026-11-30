@@ -17,7 +17,7 @@
     ['كريز', '🍒'], ['كرز', '🍒'], ['بلح', '🌴'], ['تمر', '🌴'],
   ].map(([k, v]) => [norm(k), v]);
   const CAT = { [norm('فاكهة')]: '🧺', [norm('ورقيات وخضرة')]: '🌿', [norm('خضار')]: '🧺' };
-  window.makkaArt = function (name, category) {
+  window.shopArt = function (name, category) {
     const n = norm(name);
     for (const [k, v] of MAP) if (n.includes(k)) return v;
     return CAT[norm(category)] || '🧺';

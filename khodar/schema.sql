@@ -1,4 +1,4 @@
--- خضار مكة — online orders for a vegetable shop.
+-- خضار الحي — online orders for a vegetable shop.
 -- Lives in the musaed-support Supabase project (tables prefixed shop_), separate from support_*.
 -- Tables have RLS on, no policies and no grants to anon/authenticated: the pages only call the
 -- security-definer functions below. Admin functions check the shop password (bcrypt hash in
@@ -6,7 +6,7 @@
 
 create table if not exists shop_settings (
   id int primary key default 1 check (id = 1),
-  shop_name text not null default 'خضار مكة',
+  shop_name text not null default 'خضار الحي',
   phone text not null default '',
   delivery_fee numeric(10,2) not null default 10,
   min_order numeric(10,2) not null default 50,

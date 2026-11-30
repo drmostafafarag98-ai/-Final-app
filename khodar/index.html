@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>خضار مكة</title>
+<title>خضار الحي</title>
 <meta name="theme-color" content="#1E6B45">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">
@@ -72,6 +72,8 @@
   .outline{width:100%;height:56px;border-radius:16px;border:2px solid var(--green);color:var(--green);text-decoration:none;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;background:transparent;cursor:pointer}
   .link{background:none;border:0;color:var(--green);font-size:16px;font-weight:700;cursor:pointer;padding:10px}
   .last{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:10px;font-size:15px}
+  .demo{margin-top:10px;background:#FFF6E0;color:#6B4E00;border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600;line-height:1.7}
+  .demo a{color:#6B4E00;font-weight:800}
   .hide{display:none!important}
 </style>
 </head>
@@ -81,12 +83,13 @@
   <!-- ===== Shop ===== -->
   <section id="vShop">
     <div class="top">
-      <div><div class="hello">أهلاً بيك في</div><div class="shop" id="shopName">خضار مكة</div></div>
+      <div><div class="hello">أهلاً بيك في</div><div class="shop" id="shopName">خضار الحي</div></div>
       <a class="round hide" id="callBtn" href="#" aria-label="اتصل بالمحل">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>
       </a>
     </div>
     <div class="info" id="infoLine">بنحمّل الأسعار…</div>
+    <div class="demo hide" id="demoBar">دي نسخة تجريبية: جرّب تطلب براحتك، الطلب مش هيروح لأي محل.<br><a href="admin.html">شوف الطلبات من ناحية صاحب المحل ←</a></div>
     <div id="lastOrder"></div>
     <label class="search">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
@@ -137,6 +140,7 @@
       <a class="big center hide" id="dWa" href="#" target="_blank" rel="noopener" style="background:#1F8F4E;text-decoration:none">ابعت الطلب للمحل على واتساب</a>
       <div class="hint hide" id="dWaHint" style="margin-top:-6px">هيفتح واتساب والطلب مكتوب جاهز، دوس إرسال بس.</div>
       <a class="outline hide" id="dCall" href="#">كلّم المحل</a>
+      <a class="outline hide" id="dAdmin" href="admin.html" style="border-color:#1C1B17;color:#1C1B17">شوف الطلب وصل إزاي عند صاحب المحل</a>
       <button class="link" id="dBack">ارجع للمحل</button>
     </div>
   </section>
@@ -148,6 +152,7 @@
 </div></div>
 
 <script src="art.js"></script>
+<script src="demo.js"></script>
 <script>
 (function(){
   const SB_URL = 'https://qprxyvvtqhtdzidzrcwi.supabase.co';
@@ -157,9 +162,9 @@
   const ls = { get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } },
                set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} } };
 
-  let S = { shop_name: 'خضار مكة', phone: '', delivery_fee: 0, min_order: 0, is_open: true, closed_note: '' };
+  let S = { shop_name: 'خضار الحي', phone: '', delivery_fee: 0, min_order: 0, is_open: true, closed_note: '' };
   let P = [];                       // products
-  let cart = ls.get('makka_cart', {}); // id -> qty
+  let cart = ls.get('khodar_cart', {}); // id -> qty
   let cat = 'الكل', view = 'shop', busy = false, pollT = null;
 
   const ar = (n) => Number(n).toLocaleString('ar-EG', { maximumFractionDigits: 2 });
@@ -172,7 +177,9 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   const toLatin = (s) => String(s || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 
+  const DEMO = !!(window.shopDemo && shopDemo.on);
   async function rpc(fn, body){
+    if (DEMO) return shopDemo.rpc(fn, body);
     const r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY },
       body: JSON.stringify(body || {}) });
@@ -184,7 +191,7 @@
   function ph(p, i){
     const bg = TINTS[(p.id || i) % TINTS.length];
     return '<div class="ph" style="background:' + bg + '">' +
-      (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="" loading="lazy">' : '<span class="art" aria-hidden="true">' + makkaArt(p.name, p.category) + '</span>') + '</div>';
+      (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="" loading="lazy">' : '<span class="art" aria-hidden="true">' + shopArt(p.name, p.category) + '</span>') + '</div>';
   }
   const byId = (id) => P.find((p) => String(p.id) === String(id));
   function cartLines(){
@@ -193,7 +200,7 @@
   const subtotal = () => cartLines().reduce((s, l) => s + Math.round(l.q * l.p.price * 100) / 100, 0);
   function saveCart(){
     Object.keys(cart).forEach((id) => { if (!byId(id) || !(cart[id] > 0)) delete cart[id]; });
-    ls.set('makka_cart', cart);
+    ls.set('khodar_cart', cart);
   }
   function change(id, dir){
     const p = byId(id); if (!p) return;
@@ -279,10 +286,11 @@
               me.note ? ['', 'ملاحظة: ' + me.note] : []).join('\n');
   }
   function showWa(o){
-    const num = waNumber(), last = ls.get('makka_last', {}) || {}, me = last.me || ls.get('makka_me', {});
-    const on = !!num && o.status !== 'cancelled';
+    const num = waNumber(), last = ls.get('khodar_last', {}) || {}, me = last.me || ls.get('khodar_me', {});
+    const on = (!!num || DEMO) && o.status !== 'cancelled';
     $('dWa').classList.toggle('hide', !on); $('dWaHint').classList.toggle('hide', !on);
     if (on) $('dWa').href = 'https://wa.me/' + num + '?text=' + encodeURIComponent(waText(o, me));
+    $('dAdmin').classList.toggle('hide', !DEMO);
   }
   function showOrder(o){
     showWa(o);
@@ -309,7 +317,7 @@
     } catch(e){}
   }
   async function renderLast(){
-    const last = ls.get('makka_last', null), box = $('lastOrder');
+    const last = ls.get('khodar_last', null), box = $('lastOrder');
     box.innerHTML = '';
     if (!last || !last.token || Date.now() - last.at > 2 * 86400000) return;
     try {
@@ -333,7 +341,7 @@
   $('dBack').onclick = () => { go('shop'); renderLast(); };
   $('barBtn').onclick = () => { if (view === 'shop') go('cart'); else if (view === 'cart') submit(); };
 
-  const saved = ls.get('makka_me', {});
+  const saved = ls.get('khodar_me', {});
   $('fName').value = saved.name || ''; $('fPhone').value = saved.phone || ''; $('fAddr').value = saved.address || '';
 
   async function submit(){
@@ -345,12 +353,12 @@
     else if (!/^01\d{9}$/.test(phone)) msg = 'رقم الموبايل لازم يكون ١١ رقم ويبدأ بـ 01';
     else if (address.length < 5) msg = 'اكتب العنوان بالتفصيل';
     if (msg) { err.textContent = msg; err.classList.remove('hide'); err.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-    ls.set('makka_me', { name, phone, address });
+    ls.set('khodar_me', { name, phone, address });
     busy = true; renderBar(); err.classList.add('hide');
     try {
       const items = cartLines().map((l) => ({ id: l.p.id, qty: l.q }));
       const r = await rpc('shop_place_order', { p_items: items, p_name: name, p_phone: phone, p_address: address, p_note: note });
-      ls.set('makka_last', { token: r.token, at: Date.now(), me: { name, phone, address, note } });
+      ls.set('khodar_last', { token: r.token, at: Date.now(), me: { name, phone, address, note } });
       cart = {}; saveCart(); $('fNote').value = '';
       busy = false;
       await openOrder(r.token);
@@ -371,6 +379,7 @@
       if (!quiet) { $('infoLine').className = 'info closed'; $('infoLine').textContent = 'مش قادرين نوصل للمحل، اتأكد من النت وجرّب تاني'; }
     }
   }
+  $('demoBar').classList.toggle('hide', !DEMO);
   render();
   load().then(renderLast);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && view !== 'done') load(true); });
