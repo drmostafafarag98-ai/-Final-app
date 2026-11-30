@@ -4105,7 +4105,7 @@ function bkRender(){
       const r=(h[wd]&&h[wd][0])||['',''];
       return `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:0.8rem;"><span style="width:34px;">${lab}</span>
         <input type="time" class="bkh-from" data-e="${escapeHtml(d.email)}" data-wd="${wd}" value="${r[0]}" style="padding:5px;border:1px solid var(--line);border-radius:6px;">
-        <span>to</span><input type="time" class="bkh-to" data-e="${escapeHtml(d.email)}" data-wd="${wd}" value="${r[1]}" style="padding:5px;border:1px solid var(--line);border-radius:6px;"></div>`;
+        <span>to</span><input type="time" class="bkh-to" data-e="${escapeHtml(d.email)}" data-wd="${wd}" value="${r[1]}" style="padding:5px;border:1px solid var(--line);border-radius:6px;"><button type="button" class="ghost bkh-clear" data-e="${escapeHtml(d.email)}" data-wd="${wd}" title="Clear this day" aria-label="Clear this day" style="font-size:0.8rem;padding:4px 9px;">✕</button></div>`;
     }).join('');
     const rule=(s.docs||{})[d.email]||{};
     return `<details style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;"><summary style="cursor:pointer;font-weight:700;font-size:0.85rem;">Dr. ${escapeHtml(d.name)}</summary><div style="margin-top:8px;">
@@ -4146,6 +4146,9 @@ function bkRender(){
       {key:'recovery_full',label:'Recovery - Full Body',label_ar:'Recovery - Full Body',price:old('recovery_full').price||1500,visit_type:'recovery'}];
     bkRender();
   };
+  box.querySelectorAll('.bkh-clear').forEach(b=> b.onclick=()=>{
+    box.querySelectorAll(`.bkh-from[data-e="${CSS.escape(b.dataset.e)}"][data-wd="${b.dataset.wd}"], .bkh-to[data-e="${CSS.escape(b.dataset.e)}"][data-wd="${b.dataset.wd}"]`).forEach(i=>{ i.value=''; });
+  });
   el('bkSave').onclick=bkSave;
 }
 function bkCollect(){
