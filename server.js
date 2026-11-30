@@ -923,6 +923,111 @@ app.delete('/api/doctor-withdrawals/:id', requireFinanceAccess, async (req, res)
   }
 });
 
+// ---------- Daily close: the secretary counts the drawer, the app compares ----------
+// Table `daily_closings` is optional: without it these routes answer 503 and nothing else is affected.
+const dcHeaders = () => ({ apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}` });
+const cairoYmdOf = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+const dcAddDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+async function dcFetchAll(path) {
+  const out = [];
+  for (let off = 0; off < 20000; off += 1000) {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}${path.includes('?') ? '&' : '?'}limit=1000&offset=${off}`, { headers: dcHeaders() });
+    if (!r.ok) { const e = new Error(`${r.status} ${await r.text().catch(() => '')}`); e.status = r.status; throw e; }
+    const rows = await r.json();
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+// Money the app knows about for each Cairo day in [from, to]: payment notes + other income (in), expenses (out).
+async function dcDayTotals(from, to, withDetails) {
+  const days = {};
+  const get = (d) => (days[d] = days[d] || { cash: 0, instapay: 0, expCash: 0, expInsta: 0, fixedExp: 0, payments: [] });
+  const appts = await dcFetchAll(`appointments?select=patient_name,doctor_name,start_time,status,notes&deleted_at=is.null&start_time=gte.${dcAddDays(from, -1)}T00:00:00Z&start_time=lte.${dcAddDays(to, 2)}T00:00:00Z&order=start_time.asc`);
+  appts.forEach((ev) => {
+    if (ev.status === 'cancelled' || !ev.start_time) return;
+    const day = cairoYmdOf(ev.start_time);
+    if (day < from || day > to) return;
+    (ev.notes || []).forEach((n) => {
+      const m = String(n.text || '').trim().match(/^paid\s+([\d.,]+)\s*egp\s*\((cash|instapay)\)/i);
+      if (!m) return;
+      const amt = parseFloat(m[1].replace(/,/g, ''));
+      if (!isFinite(amt)) return;
+      const d = get(day), meth = m[2].toLowerCase();
+      d[meth] += amt;
+      if (withDetails) d.payments.push({ patient: ev.patient_name || '', doctor: ev.doctor_name || '', amount: amt, method: meth });
+    });
+  });
+  const inc = await dcFetchAll(`other_income?select=income_date,amount,payment_method&income_date=gte.${from}&income_date=lte.${to}`).catch(() => []);
+  inc.forEach((i) => { const d = get(String(i.income_date).slice(0, 10)); d[i.payment_method === 'instapay' ? 'instapay' : 'cash'] += parseFloat(i.amount || 0); });
+  const exp = await dcFetchAll(`expenses?select=expense_date,amount,payment_method,description&expense_date=gte.${from}&expense_date=lte.${to}`).catch(() => []);
+  exp.forEach((e) => {
+    const d = get(String(e.expense_date).slice(0, 10)), a = parseFloat(e.amount || 0);
+    if (/^fixed:/i.test(String(e.description || ''))) { d.fixedExp += a; return; } // fixed costs sit on the last day of the month, kept apart
+    d[e.payment_method === 'instapay' ? 'expInsta' : 'expCash'] += a;
+  });
+  return days;
+}
+const dcDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+const dcNote503 = (err, res) => res.status(err && err.status === 404 ? 503 : 500).json({ error: err && err.status === 404 ? 'Daily close is not set up yet. Run sql/daily_closings.sql in Supabase.' : 'Failed: ' + (err && err.message) });
+
+app.get('/api/daily-close', requireOwnerOrSecretary, async (req, res) => {
+  try {
+    const date = dcDay(req.query.date) || cairoTodayYmd();
+    const rows = await dcFetchAll(`daily_closings?select=*&close_date=eq.${date}`);
+    res.json({ date, closed: rows.length > 0, closing: rows[0] || null });
+  } catch (err) { dcNote503(err, res); }
+});
+
+app.post('/api/daily-close', requireOwnerOrSecretary, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const date = dcDay(b.date) || cairoTodayYmd();
+    const today = cairoTodayYmd(), isOwner = req.doctor.role === 'owner';
+    if (!isOwner && (date > today || date < dcAddDays(today, -3))) return res.status(403).json({ error: 'You can close today or the last 3 days only.' });
+    const cash = parseFloat(b.countedCash);
+    const insta = b.countedInstapay === '' || b.countedInstapay == null ? null : parseFloat(b.countedInstapay);
+    if (!isFinite(cash) || cash < 0 || cash > 10000000) return res.status(400).json({ error: 'Enter the cash you counted.' });
+    if (insta != null && (!isFinite(insta) || insta < 0 || insta > 10000000)) return res.status(400).json({ error: 'InstaPay total is not valid.' });
+    const existing = await dcFetchAll(`daily_closings?select=id&close_date=eq.${date}`);
+    if (existing.length && !isOwner) return res.status(409).json({ error: 'This day is already closed. Ask the owner to change it.' });
+    const t = (await dcDayTotals(date, date, false))[date] || { cash: 0, instapay: 0, expCash: 0, expInsta: 0 };
+    const row = { close_date: date, counted_cash: cash, counted_instapay: insta, expected_cash: t.cash, expected_instapay: t.instapay, expenses_cash: t.expCash, expenses_instapay: t.expInsta, note: clinicText(b.note, 300).trim() || null, closed_by: req.doctor.name || req.doctor.email, closed_at: new Date().toISOString() };
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/daily_closings?on_conflict=close_date`, { method: 'POST', headers: { ...dcHeaders(), 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(row) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(JSON.stringify(j)); e.status = r.status; throw e; }
+    res.json({ ok: true, closing: Array.isArray(j) ? j[0] : j });
+  } catch (err) { dcNote503(err, res); }
+});
+
+// Owner view: every day of a month with the app's LIVE totals next to what was counted.
+app.get('/api/daily-close/month', requireFinanceAccess, async (req, res) => {
+  try {
+    const ym = String(req.query.month || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(ym)) return res.status(400).json({ error: 'Bad month.' });
+    const [y, m] = ym.split('-').map(Number);
+    const from = `${ym}-01`, to = `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+    const [closings, totals] = await Promise.all([dcFetchAll(`daily_closings?select=*&close_date=gte.${from}&close_date=lte.${to}&order=close_date.asc`), dcDayTotals(from, to, false)]);
+    const byDay = {}; closings.forEach((c) => { byDay[String(c.close_date).slice(0, 10)] = c; });
+    const days = [];
+    for (let d = from; d <= to; d = dcAddDays(d, 1)) {
+      const t = totals[d] || { cash: 0, instapay: 0, expCash: 0, expInsta: 0, fixedExp: 0 };
+      days.push({ date: d, app: { cash: t.cash, instapay: t.instapay, expCash: t.expCash, expInsta: t.expInsta, fixedExp: t.fixedExp }, closing: byDay[d] || null });
+    }
+    res.json({ month: ym, days });
+  } catch (err) { dcNote503(err, res); }
+});
+
+// Owner view: the day's payments, so a difference can be traced to a person.
+app.get('/api/daily-close/day', requireFinanceAccess, async (req, res) => {
+  try {
+    const date = dcDay(req.query.date);
+    if (!date) return res.status(400).json({ error: 'Bad date.' });
+    const t = (await dcDayTotals(date, date, true))[date] || { payments: [] };
+    res.json({ date, payments: t.payments });
+  } catch (err) { dcNote503(err, res); }
+});
+
 app.get('/api/expenses', requireFinanceAccess, async (req, res) => {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) return res.status(500).json({ error: 'Server is missing SUPABASE_URL or SUPABASE_SERVICE_KEY.' });
   const { start, end } = req.query;
