@@ -13318,6 +13318,22 @@ async function loadAttendanceCard(){
     };
   }catch(e){ card.style.display = 'none'; }
 }
+function wireSecBonus(out, from, to){
+  out.querySelector('#secOtAmt').addEventListener('input', e=>{ e.target.dataset.edited = '1'; });
+  out.querySelector('#secOtAdd').addEventListener('click', async ()=>{
+    const amount = parseFloat(out.querySelector('#secOtAmt').value), msg = out.querySelector('#secOtAddMsg'), btn = out.querySelector('#secOtAdd');
+    if(!(amount > 0)){ msg.style.color = 'var(--danger)'; msg.textContent = 'Enter the bonus amount (or fill the hourly rate above and Calculate).'; return; }
+    const dm = k=> k.split('-').reverse().slice(0,2).join('/');
+    if(!confirm('Add ' + amount.toLocaleString('en-US') + ' EGP to Expenses as the secretary overtime bonus?')) return;
+    btn.disabled = true; msg.style.color = '#8a938e'; msg.textContent = 'Saving…';
+    try{
+      const res = await fetch(`${BACKEND_URL}/api/expenses`, { method:'POST', headers: Object.assign({'Content-Type':'application/json'}, authHeader()), body: JSON.stringify({ description: `Secretary overtime bonus (${dm(from)} - ${dm(to)})`, amount, expenseDate: to, paymentMethod: out.querySelector('#secOtMethod').value }) });
+      if(!res.ok) throw new Error('Server error ' + res.status);
+      msg.style.color = '#1b8a4a'; msg.textContent = '✓ Added to Expenses on ' + to;
+    }catch(e){ btn.disabled = false; msg.style.color = 'var(--danger)'; msg.textContent = 'Could not save: ' + (e.message || e); }
+  });
+}
+function secBonusRowHtml(){ return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;"><span style="font-size:0.78rem;color:#5b6863;">Bonus (EGP)</span><input type="number" id="secOtAmt" min="0" style="width:110px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);"><select id="secOtMethod" style="padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);"><option value="cash">Cash</option><option value="instapay">InstaPay</option></select><button type="button" class="ghost" id="secOtAdd" style="padding:8px 12px;">Add to Expenses</button><span id="secOtAddMsg" style="font-size:0.76rem;color:#8a938e;"></span></div>`; }
 async function secOvertime(){
   const out=el('secOtOut'); hrDefaultRange('secOtFrom','secOtTo',30);
   const from=el('secOtFrom').value, to=el('secOtTo').value;
@@ -13346,7 +13362,7 @@ async function secOvertime(){
       if(over<=0) return;
       rows.push({k, wd:HR_DAY_NAMES[new Date(k+'T12:00:00').getDay()], first, last, start, span, over, n:evs.length});
     });
-    if(!rows.length){ out.innerHTML='<div style="font-size:0.82rem;color:#5b6863;">No bookings outside her shift in this range.</div>'; return; }
+    if(!rows.length){ out.innerHTML='<div style="font-size:0.82rem;color:#5b6863;margin-bottom:8px;">No bookings outside her shift in this range. You can still add a bonus by hand:</div>'+secBonusRowHtml(); wireSecBonus(out, from, to); return; }
     const render=()=>{
       let tot=0, days=0;
       out.querySelectorAll('.sec-ot-row').forEach(row=>{ if(row.querySelector('input').checked){ tot+=parseFloat(row.dataset.min); days++; } });
@@ -13354,7 +13370,7 @@ async function secOvertime(){
       const amtEl=out.querySelector('#secOtAmt'); if(amtEl && !amtEl.dataset.edited) amtEl.value = rate ? Math.round(tot/60*rate) : '';
     };
     out.innerHTML=`<div id="secOtTotal" style="font-size:0.9rem;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);margin-bottom:8px;"></div>`+
-      `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;"><span style="font-size:0.78rem;color:#5b6863;">Bonus (EGP)</span><input type="number" id="secOtAmt" min="0" style="width:110px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);"><select id="secOtMethod" style="padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);"><option value="cash">Cash</option><option value="instapay">InstaPay</option></select><button type="button" class="ghost" id="secOtAdd" style="padding:8px 12px;">Add to Expenses</button><span id="secOtAddMsg" style="font-size:0.76rem;color:#8a938e;"></span></div>`+
+      secBonusRowHtml()+
       rows.map(x=>`<label class="sec-ot-row" data-min="${x.over}" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer;">
         <input type="checkbox" checked>
         <div style="flex:1;min-width:150px;"><b>${x.wd} ${x.k.split('-').reverse().join('/')}</b>
@@ -13362,19 +13378,7 @@ async function secOvertime(){
         <div style="text-align:right;font-size:0.82rem;"><b>${dur(x.over)}</b>
           <div style="font-size:0.72rem;color:#5b6863;">over her ${dur(b-a)} shift</div></div></label>`).join('');
     out.querySelectorAll('.sec-ot-row input').forEach(c=> c.addEventListener('change', render));
-    out.querySelector('#secOtAmt').addEventListener('input', e=>{ e.target.dataset.edited = '1'; });
-    out.querySelector('#secOtAdd').addEventListener('click', async ()=>{
-      const amount = parseFloat(out.querySelector('#secOtAmt').value), msg = out.querySelector('#secOtAddMsg'), btn = out.querySelector('#secOtAdd');
-      if(!(amount > 0)){ msg.style.color = 'var(--danger)'; msg.textContent = 'Enter the bonus amount (or fill the hourly rate above and Calculate).'; return; }
-      const dm = k=> k.split('-').reverse().slice(0,2).join('/');
-      if(!confirm('Add ' + amount.toLocaleString('en-US') + ' EGP to Expenses as the secretary overtime bonus?')) return;
-      btn.disabled = true; msg.style.color = '#8a938e'; msg.textContent = 'Saving…';
-      try{
-        const res = await fetch(`${BACKEND_URL}/api/expenses`, { method:'POST', headers: Object.assign({'Content-Type':'application/json'}, authHeader()), body: JSON.stringify({ description: `Secretary overtime bonus (${dm(from)} - ${dm(to)})`, amount, expenseDate: to, paymentMethod: out.querySelector('#secOtMethod').value }) });
-        if(!res.ok) throw new Error('Server error ' + res.status);
-        msg.style.color = '#1b8a4a'; msg.textContent = '✓ Added to Expenses on ' + to;
-      }catch(e){ btn.disabled = false; msg.style.color = 'var(--danger)'; msg.textContent = 'Could not save: ' + (e.message || e); }
-    });
+    wireSecBonus(out, from, to);
     render();
   }catch(e){ out.innerHTML=`<div style="color:var(--danger);font-size:0.8rem;">${escapeHtml(e.message||String(e))}</div>`; }
 }
