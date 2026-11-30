@@ -8374,7 +8374,9 @@ async function calculatePayroll(){
       const key = rule ? rule.label : `unmatched:${doctorName.trim().toLowerCase()}`;
       if(rule){
         const hs = (CLINIC.hr_staff || []).find(x=> x.kind !== 'secretary' && x.case_rate > 0 && x.shifts && Object.keys(x.shifts).length && hrMatch(doctorName, x));
-        if(hs && hrOutsideShift(ev, hs)){ const e = extraCaseByKey[key] = extraCaseByKey[key] || { count: 0, amount: 0, rate: hs.case_rate }; e.count++; e.amount += hs.case_rate; }
+        if(hs && hrOutsideShift(ev, hs)){ const e = extraCaseByKey[key] = extraCaseByKey[key] || { count: 0, amount: 0, rate: hs.case_rate, items: [] }; e.count++; e.amount += hs.case_rate;
+          const st = new Date(ev.start_time), sh = hs.shifts[st.getDay()];
+          e.items.push({ at: st, patient: ev.patient_name || '', why: sh ? 'shift ' + hr12(sh[0]) + '–' + hr12(sh[1]) : 'not a shift day' }); }
       }
       if(!rule) unmatchedNames[key] = doctorName;
       sessionsByKey[key] = (sessionsByKey[key] || 0) + 1;
@@ -8439,7 +8441,7 @@ async function calculatePayroll(){
       if(adjAmt){ basePay += adjAmt; formula += ` ${adjAmt > 0 ? '+' : '−'} ${Math.abs(Math.round(adjAmt))} adjustment`; }
       totalPayout += basePay;
       const row = { doctorName: rule.label, revenue, sessionCount, basePay, formula, isPartner: rule.kind === 'partner',
-        ownItems: rule.own_share != null ? (ownItemsByKey[key] || []) : null, collected: collectedByKey[key] || 0, excluded: excludedByKey[key] || 0, excludedItems: excludedItemsByKey[key] || [], splitAdj: packageRevenueAdjustments[key] || 0 };
+        ownItems: rule.own_share != null ? (ownItemsByKey[key] || []) : null, extraCases: exC && exC.items ? exC : null, collected: collectedByKey[key] || 0, excluded: excludedByKey[key] || 0, excludedItems: excludedItemsByKey[key] || [], splitAdj: packageRevenueAdjustments[key] || 0 };
       rows.push(row);
       if(rule.kind === 'partner') partnerRows.push(row);
     });
@@ -8497,6 +8499,7 @@ async function calculatePayroll(){
       <div style="font-size:0.76rem;color:#8a938e;margin-top:2px;">Revenue: ${fmt(row.revenue)} EGP · ${row.sessionCount} session(s)${row.profitShare != null ? ` · profit share: ${fmt(row.profitShare)} EGP` : ''}</div>
       ${row.collected !== undefined ? `<div style="font-size:0.72rem;color:#8a938e;margin-top:3px;">Payments recorded on this doctor's visits (the By-doctor table number): <strong>${fmt(row.collected)}</strong>${row.excluded > 0.5 ? ` · not counted here: <strong style="color:var(--danger);">−${fmt(row.excluded)}</strong>` : ''}${Math.abs(row.splitAdj) > 0.5 ? ` · suggested package split (not applied): <strong>${row.splitAdj > 0 ? '+' : '−'}${fmt(Math.abs(row.splitAdj))}</strong>` : ''}</div>
       ${row.ownItems ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:0.78rem;color:var(--maroon);font-weight:700;">Tick the patients he/she brought (${row.ownItems.filter(x=> x.own).length} of ${row.ownItems.length})</summary>${row.ownItems.map(x=> `<label style="display:flex;align-items:center;gap:8px;font-size:0.78rem;padding:5px 0;border-bottom:1px solid var(--line);"><input type="checkbox" class="own-pt" data-id="${escapeHtml(x.id)}"${x.own ? ' checked' : ''}><span style="flex:1;">${escapeHtml(x.date)} · ${escapeHtml(x.name)}</span><b>${fmt(x.amount)}</b></label>`).join('') || '<div style="font-size:0.76rem;color:#8a938e;">No paid visits in this period.</div>'}</details>` : ''}
+      ${row.extraCases && row.extraCases.items.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:0.78rem;color:var(--maroon);font-weight:700;">Show the ${row.extraCases.count} case${row.extraCases.count===1?'':'s'} outside shift (${fmt(row.extraCases.amount)} EGP)</summary><div style="margin-top:4px;">${row.extraCases.items.slice().sort((a,b)=> a.at - b.at).map(x=> `<div style="display:flex;justify-content:space-between;gap:8px;font-size:0.76rem;padding:4px 0;border-bottom:1px solid var(--line);"><span>${escapeHtml(x.at.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}))} · <b>${escapeHtml(hr12(hrTimeStr(x.at)))}</b> · ${escapeHtml(x.patient)}</span><span style="color:#8a938e;white-space:nowrap;">${escapeHtml(x.why)}</span></div>`).join('')}</div><div style="font-size:0.72rem;color:#8a938e;margin-top:4px;">Shift hours come from Stats › HR › staff and working days.</div></details>` : ''}
       ${(row.excludedItems || []).slice(0, 8).map(x=> `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;padding:4px 8px;background:#fdf3f2;border-radius:8px;"><span style="font-size:0.74rem;color:#a33d3d;">${escapeHtml(x.name)} · ${fmt(x.amount)} EGP — ${escapeHtml(x.why)}</span><button type="button" class="ghost payroll-fix-btn" data-id="${escapeHtml(String(x.id))}" data-why="${escapeHtml(x.why)}" style="font-size:0.72rem;padding:4px 10px;flex-shrink:0;">Count it</button></div>`).join('')}` : ''}
       ${withdrawn > 0 ? `<div style="font-size:0.76rem;margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);color:${remaining < 0 ? 'var(--danger)' : '#1b8a4a'};">Withdrawn so far: ${fmt(withdrawn)} EGP · ${remaining < 0 ? `Over by ${fmt(Math.abs(remaining))} EGP` : `Remaining: ${fmt(remaining)} EGP`}</div>` : ''}
       ${row.totalPay != null ? payrollPayoutBlock(row, withdrawn, remaining, fmt) : ''}
