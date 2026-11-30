@@ -49,6 +49,8 @@
   .hint{text-align:center;font-size:13px;color:var(--muted);margin-top:6px}
   .row{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:12px;margin-bottom:10px}
   .row .ph{width:52px;height:52px;font-size:22px;flex-shrink:0}
+  .ph .art{font-size:56px;line-height:1;color:#000}
+  .row .ph .art{font-size:30px}
   .row .mid{flex:1;min-width:0;display:flex;flex-direction:column}
   .row .step{min-width:132px}
   .sum{display:flex;justify-content:space-between;font-size:15px;color:var(--muted);padding:2px 4px}
@@ -145,6 +147,7 @@
   <div class="hint" id="barHint"></div>
 </div></div>
 
+<script src="art.js"></script>
 <script>
 (function(){
   const SB_URL = 'https://qprxyvvtqhtdzidzrcwi.supabase.co';
@@ -181,7 +184,7 @@
   function ph(p, i){
     const bg = TINTS[(p.id || i) % TINTS.length];
     return '<div class="ph" style="background:' + bg + '">' +
-      (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="" loading="lazy">' : esc((p.name || '؟').charAt(0))) + '</div>';
+      (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="" loading="lazy">' : '<span class="art" aria-hidden="true">' + makkaArt(p.name, p.category) + '</span>') + '</div>';
   }
   const byId = (id) => P.find((p) => String(p.id) === String(id));
   function cartLines(){

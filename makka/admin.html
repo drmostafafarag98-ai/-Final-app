@@ -31,6 +31,7 @@
   .prow.off{background:#F1EEE6}
   .thumb{width:48px;height:48px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:rgba(28,27,23,.45);overflow:hidden;flex-shrink:0;border:0;cursor:pointer}
   .thumb img{width:100%;height:100%;object-fit:cover}
+  .thumb .art{font-size:28px;line-height:1;color:#000}
   .pname{flex:1;min-width:0;display:flex;flex-direction:column;background:none;border:0;text-align:right;padding:0;cursor:pointer;color:var(--ink)}
   .pname b{font-size:16px}
   .pname span{font-size:13px;color:var(--muted)}
@@ -119,8 +120,8 @@
   <div class="between"><h1 style="margin:0;font-size:22px" id="eTitle">صنف جديد</h1><button class="btn ghost" id="eClose">إلغاء</button></div>
   <div style="display:flex;gap:12px;align-items:center">
     <div class="thumb" id="eThumb" style="width:84px;height:84px;background:#E4EFE6;cursor:default"></div>
-    <label class="btn ghost" style="display:flex;align-items:center;cursor:pointer">صورة من الموبايل<input type="file" id="eFile" accept="image/*" class="hide"></label>
-    <button class="btn danger hide" id="eNoImg" style="padding:0 12px">شيل الصورة</button>
+    <label class="btn ghost" style="display:flex;align-items:center;cursor:pointer">صوّر أو اختار صورة<input type="file" id="eFile" accept="image/*" class="hide"></label>
+    <button class="btn danger hide" id="eNoImg" style="padding:0 12px">ارجع للرسمة</button>
   </div>
   <label class="f">اسم الصنف<input id="eName" maxlength="60"></label>
   <label class="f">القسم<select id="eCat"><option>خضار</option><option>فاكهة</option><option>ورقيات وخضرة</option></select></label>
@@ -136,6 +137,7 @@
   <button class="btn danger hide" id="eDel">امسح الصنف ده خالص</button>
 </div></div>
 
+<script src="art.js"></script>
 <script>
 (function(){
   const SB_URL = 'https://qprxyvvtqhtdzidzrcwi.supabase.co';
@@ -209,7 +211,7 @@
   }
 
   // ---------- products ----------
-  function thumb(p){ return (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="">' : esc((p.name || '؟').charAt(0))); }
+  function thumb(p){ return (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="">' : '<span class="art" aria-hidden="true">' + makkaArt(p.name, p.category) + '</span>'); }
   function renderPrices(){
     const cats = ['الكل', 'ظاهر للزباين', 'مش ظاهر'].concat([...new Set(D.products.map((p) => p.category))]);
     $('pTabs').innerHTML = cats.map((c) => '<button class="chip' + (c === pTab ? ' on' : '') + '" data-ptab="' + esc(c) + '">' + esc(c) + '</button>').join('');
@@ -325,7 +327,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.price) e.target.blur(); });
 
   // ---------- product sheet ----------
-  function setThumb(){ $('eThumb').innerHTML = eImg ? '<img src="' + esc(eImg) + '" alt="">' : esc(($('eName').value || '؟').charAt(0)); $('eNoImg').classList.toggle('hide', !eImg); }
+  function setThumb(){ $('eThumb').innerHTML = eImg ? '<img src="' + esc(eImg) + '" alt="">' : '<span class="art" aria-hidden="true" style="font-size:48px">' + makkaArt($('eName').value, $('eCat').value) + '</span>'; $('eNoImg').classList.toggle('hide', !eImg); }
   function openEdit(p){
     editing = p || null; eImg = p ? p.image_url : '';
     $('eTitle').textContent = p ? 'تعديل ' + p.name : 'صنف جديد';
@@ -338,7 +340,7 @@
   }
   $('newBtn').onclick = () => openEdit(null);
   $('eClose').onclick = () => $('sheet').classList.add('hide');
-  $('eName').oninput = setThumb;
+  $('eName').oninput = setThumb; $('eCat').onchange = setThumb;
   $('eNoImg').onclick = () => { eImg = ''; setThumb(); };
   function shrink(file){
     return new Promise((res, rej) => {
