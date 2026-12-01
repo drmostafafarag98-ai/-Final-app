@@ -9176,9 +9176,107 @@ async function connectTelegramBot(){
   }
 }
 
+// ---- Manage Doctors: people grouped, tap one to open; a role preset sets the switches in one tap ----
+const DR_OPEN = new Set();
+const DR_ALL_PERMS = ['view_payments','manage_other_appointments','send_whatsapp','view_applicants','partner_view','own_patients_only','view_other_patients','edit_cancel_appointments','manage_team','register_packages','view_payroll'];
+const DR_PRESETS = {
+  secretary: { label:'Secretary', hint:'Whole calendar, bookings, WhatsApp. No money totals.', role:'secretary', dash:false, perms:['manage_other_appointments','edit_cancel_appointments','send_whatsapp','view_other_patients'] },
+  doctor:    { label:'Doctor', hint:'Own calendar and own patients\u2019 notes.', role:'doctor', dash:false, perms:[] },
+  senior:    { label:'Senior doctor', hint:'Doctor + records payments and packages.', role:'doctor', dash:false, perms:['view_payments','register_packages','send_whatsapp'] },
+  partner:   { label:'Partner', hint:'Sees all money and stats like the owner. Can\u2019t approve or remove people.', role:'doctor', dash:true, perms:['view_payments','manage_other_appointments','send_whatsapp','view_applicants','partner_view','view_other_patients','edit_cancel_appointments','register_packages','view_payroll'] }
+};
+function drPresetOf(d){
+  if(d.role === 'owner') return 'owner';
+  const p = d.permissions || {}, on = DR_ALL_PERMS.filter(k=> p[k]);
+  for(const [k, v] of Object.entries(DR_PRESETS)){
+    if(v.role !== (d.role === 'secretary' ? 'secretary' : 'doctor') || !!d.can_view_dashboard !== v.dash) continue;
+    if(on.length === v.perms.length && v.perms.every(x=> p[x])) return k;
+  }
+  return 'custom';
+}
+function drRoleLabel(d){
+  if(d.status === 'pending') return 'Waiting';
+  if(d.status !== 'approved') return 'No access';
+  if(d.role === 'owner') return 'Owner';
+  const p = d.permissions || {};
+  if(p.partner_view) return 'Partner';
+  if(d.role === 'secretary') return 'Secretary';
+  if(p.view_payments || p.register_packages) return 'Senior doctor';
+  return 'Doctor';
+}
+function drSummary(d){
+  if(d.status === 'pending') return 'Signed in, waiting for your approval';
+  if(d.status !== 'approved') return 'Can\u2019t sign in';
+  if(d.role === 'owner') return 'Everything';
+  const p = d.permissions || {}, out = [];
+  if(d.can_view_dashboard || p.partner_view) out.push('Money & stats');
+  else if(p.view_payments) out.push('Payments');
+  out.push(d.role === 'secretary' || p.manage_other_appointments ? 'Whole calendar' : 'Own calendar');
+  out.push(p.own_patients_only ? 'Own patients only' : (p.view_other_patients ? 'All patients' : 'Own patients'));
+  if(p.send_whatsapp) out.push('WhatsApp');
+  return out.join(' · ');
+}
+function drWrap(d, inner){
+  const name = d.name || d.email, initial = escapeHtml((String(name).replace(/^dr\.?\s*/i,'').trim()[0] || '?').toUpperCase());
+  const bg = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#5b6863';
+  const label = drRoleLabel(d);
+  const chip = { Owner:'background:#1f5c56;color:#fff;', Partner:'background:#e3efec;color:#164a45;', Secretary:'background:#f3ead9;color:#6b4a12;', Waiting:'background:#fff1dc;color:#8a5a12;', 'No access':'background:#fbe3e1;color:#a3231f;' }[label] || 'background:#eef0ee;color:#3b4a44;';
+  const open = d.status === 'pending' || DR_OPEN.has(d.email);
+  let presets = '';
+  if(d.status === 'approved' && d.role !== 'owner'){
+    const cur = drPresetOf(d);
+    presets = `<div class="dr-sec">Role</div><div class="dr-presets">${Object.entries(DR_PRESETS).map(([k,v])=> `<button type="button" class="dr-preset${cur === k ? ' on' : ''}" data-email="${escapeHtml(d.email)}" data-role="${escapeHtml(d.role || 'doctor')}" data-preset="${k}" aria-pressed="${cur === k}">${v.label}${cur === k ? ' ✓' : ''}</button>`).join('')}</div>
+      <div class="dr-hint">${cur === 'custom' ? 'Custom — switches set by hand below.' : escapeHtml(DR_PRESETS[cur].hint)}</div><div class="dr-sec">Fine-tune &amp; profile</div>`;
+  }
+  return `<details class="dr-person" data-email="${escapeHtml(d.email)}"${open ? ' open' : ''}><summary><span class="dr-av" style="background:${bg};">${initial}</span><span class="dr-nm"><b>${escapeHtml(name)}</b><span>${escapeHtml(drSummary(d))}</span></span><span class="dr-chip" style="${chip}">${label}</span></summary><div class="dr-body">${presets}${inner}</div></details>`;
+}
+function drGroupsHtml(items, cardFor){
+  const g = { wait:[], top:[], doc:[], desk:[], gone:[] };
+  items.forEach(d=>{
+    if(d.status === 'pending') g.wait.push(d);
+    else if(d.status !== 'approved') g.gone.push(d);
+    else if(d.role === 'owner' || (d.permissions || {}).partner_view) g.top.push(d);
+    else if(d.role === 'secretary') g.desk.push(d);
+    else g.doc.push(d);
+  });
+  const sec = (t, list, warm)=> list.length ? `<div class="dr-group${warm ? ' warm' : ''}"><div class="dr-gt">${t} · ${list.length}</div>${list.map(cardFor).join('')}</div>` : '';
+  return `<style>
+    .dr-group{margin-bottom:16px}.dr-group.warm{background:#fff6e8;border-radius:18px;padding:10px}
+    .dr-gt{font-size:.74rem;font-weight:800;letter-spacing:.5px;color:#6b7773;margin:4px 4px 8px;text-transform:uppercase}.dr-group.warm .dr-gt{color:#6b4a12}
+    details.dr-person{background:#fff;border:1px solid var(--line);border-radius:16px;margin-bottom:8px}
+    details.dr-person[open]{border:2px solid var(--maroon)}
+    details.dr-person>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:10px 12px;cursor:pointer;min-height:44px}
+    details.dr-person>summary::-webkit-details-marker{display:none}
+    .dr-av{width:40px;height:40px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+    .dr-nm{flex:1;min-width:0;display:flex;flex-direction:column}.dr-nm b{font-size:.95rem}.dr-nm span{font-size:.76rem;color:#5b6863}
+    .dr-chip{font-size:.72rem;font-weight:700;border-radius:999px;padding:4px 10px;white-space:nowrap}
+    .dr-body{padding:0 12px 12px}.dr-old{border-top:1px solid var(--line);padding-top:8px}
+    .dr-sec{font-size:.72rem;font-weight:800;color:#6b7773;letter-spacing:.4px;text-transform:uppercase;margin:10px 0 6px}
+    .dr-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .dr-preset{min-height:46px;border:1px solid var(--line);border-radius:14px;background:#fff;font-family:inherit;font-size:.86rem;font-weight:600;color:var(--ink);cursor:pointer}
+    .dr-preset.on{border:2px solid var(--maroon);background:#e3efec;color:#164a45;font-weight:800}
+    .dr-hint{font-size:.76rem;color:#5b6863;margin-top:6px;line-height:1.5}
+    @media(min-width:700px){.dr-presets{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  </style>` + sec('Waiting for you', g.wait, true) + sec('Owner & partners', g.top) + sec('Doctors', g.doc) + sec('Front desk', g.desk) + sec('No access', g.gone);
+}
+async function applyRolePreset(email, key, btn, curRole){
+  const pr = DR_PRESETS[key]; if(!pr) return;
+  if(!confirm(`Make ${email} a ${pr.label}?\n\n${pr.hint}\n\nYou can still change single switches after.`)) return;
+  btn.disabled = true; el('doctorsStatus').textContent = 'Saving…';
+  try{
+    const post = async (path, body)=>{ const r = await fetch(`${BACKEND_URL}/api/doctors/${encodeURIComponent(email)}/${path}`, { method:'POST', headers:{ 'Content-Type':'application/json', ...authHeader() }, body: JSON.stringify(body) }); if(!r.ok) throw new Error('Server error ' + r.status); };
+    if(curRole !== pr.role) await post('approve', { role: pr.role });
+    const permissions = {}; DR_ALL_PERMS.forEach(k=> permissions[k] = pr.perms.includes(k));
+    await post('permissions', { permissions });
+    await post('dashboard-access', { canView: pr.dash });
+    DR_OPEN.add(email);
+    await loadDoctorsRoster();
+    el('doctorsStatus').textContent = `${email} is now a ${pr.label}.`;
+  }catch(e){ btn.disabled = false; el('doctorsStatus').textContent = 'Could not save: ' + (e.message || e); }
+}
 function renderDoctorsRoster(items){
   const container = el('doctorsList');
-  container.innerHTML = telegramSetupBoxHtml() + items.map(d=>{
+  const __cardFor = (d)=>{
     const statusColor = d.status === 'approved' ? '#0b8043' : d.status === 'pending' ? '#b8894f' : '#a33d3d';
     let actions = '';
     if(d.status === 'pending'){
@@ -9194,9 +9292,10 @@ function renderDoctorsRoster(items){
       actions = `<button type="button" class="ghost" onclick="approveDoctorRequest('${d.email}','doctor')">Re-approve as Doctor</button>
                  <button type="button" class="ghost" onclick="approveDoctorRequest('${d.email}','secretary')">Re-approve as Secretary</button>`;
     }
+    if(d.status === 'pending') return drWrap(d, `<div class="dr-old" style="display:flex;gap:8px;flex-wrap:wrap;">${actions}</div>`);
     const otherOptions = items.filter(o=> o.email !== d.email)
       .map(o=> `<option value="${escapeHtml(o.email)}">${escapeHtml(o.name || o.email)}</option>`).join('');
-    return `<div style="border:1px solid var(--line);border-radius:var(--radius);padding:10px;margin-bottom:10px;">
+    return drWrap(d, `<div class="dr-old">
       <div style="font-size:0.85rem;font-weight:600;">${escapeHtml(d.name || d.email)}</div>
       <div style="font-size:0.78rem;color:#5b6863;">${escapeHtml(d.email)} · <span style="color:${statusColor};font-weight:600;">${d.status}</span>${d.status === 'approved' ? ' · ' + escapeHtml(d.role || 'doctor') : ''}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">${actions}</div>
@@ -9290,8 +9389,11 @@ function renderDoctorsRoster(items){
           </label>
         </div>
       </div>` : ''}
-    </div>`;
-  }).join('');
+    </div>`);
+  };
+  container.innerHTML = telegramSetupBoxHtml() + drGroupsHtml(items, __cardFor);
+  container.querySelectorAll('details.dr-person').forEach(dt=> dt.addEventListener('toggle', ()=>{ if(dt.open) DR_OPEN.add(dt.dataset.email); else DR_OPEN.delete(dt.dataset.email); }));
+  container.querySelectorAll('.dr-preset').forEach(b=> b.addEventListener('click', ()=> applyRolePreset(b.dataset.email, b.dataset.preset, b, b.dataset.role)));
   container.querySelectorAll('.permissions-checklist').forEach(list=>{
     list.querySelectorAll('.perm-checkbox').forEach(cb=>{
       cb.addEventListener('change', ()=>{
