@@ -9260,6 +9260,10 @@ function renderDoctorsRoster(items){
             <input type="checkbox" class="perm-checkbox" data-key="view_applicants" ${d.permissions?.view_applicants ? 'checked' : ''}>
             Training applicants (see list &amp; CVs, set status/rating; needs Dashboard access)
           </label>
+          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;">
+            <input type="checkbox" class="perm-checkbox" data-key="partner_view" ${d.permissions?.partner_view ? 'checked' : ''}>
+            🤝 Partner — sees the same money totals as the owner (includes Friday event pay in payroll; needs Dashboard access)
+          </label>
           <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;color:#b45309;font-weight:600;">
             <input type="checkbox" class="perm-checkbox" data-key="own_patients_only" ${d.permissions?.own_patients_only ? 'checked' : ''}>
             🔒 Own patients only (hide all other doctors' visits, patients &amp; packages)
