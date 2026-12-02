@@ -13422,7 +13422,11 @@ async function loadAttendanceCard(){
       try{ await hrApi(open ? '/api/attendance/out' : '/api/attendance/in', { method:'POST', body:'{}' }); loadAttendanceCard(); }
       catch(e){ el('attBtn').disabled = false; el('attMsg').textContent = 'Could not save: ' + (e.message || e); }
     };
-  }catch(e){ card.style.display = 'none'; }
+  }catch(e){
+    // Most often the attendance table was never created in this clinic's Supabase: say so instead of hiding.
+    card.style.display = 'block';
+    card.innerHTML = `<div style="font-weight:700;margin-bottom:4px;">Attendance — today</div><div style="font-size:0.8rem;color:#8a5a12;">Check-in is not working yet (${escapeHtml(e.message || String(e))}). Ask the clinic owner to set up attendance.</div>`;
+  }
 }
 function wireSecBonus(out, from, to){
   out.querySelector('#secOtAmt').addEventListener('input', e=>{ e.target.dataset.edited = '1'; });
