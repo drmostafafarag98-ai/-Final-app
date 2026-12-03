@@ -118,6 +118,19 @@ summary::after{content:"+";font-size:26px;line-height:1;color:var(--g3)}
 details[open] summary::after{content:"−"}
 details p{padding:0 0 18px;color:#3b4d48}
 /* final */
+.price{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:36px}
+.pc{background:#fff;border:1px solid var(--line);border-radius:24px;padding:30px}
+.pc.hot{background:var(--g);color:#fff;border-color:var(--g)}
+.pc .tagp{display:inline-block;font-size:13px;font-weight:800;padding:4px 12px;border-radius:999px;background:var(--gold2);color:var(--g);margin-bottom:12px}
+.pc .amt{font:800 clamp(40px,6vw,56px)/1.1 'Plus Jakarta Sans',sans-serif}
+.pc .amt small{font:700 18px Cairo,sans-serif;opacity:.8}
+.pc .old{text-decoration:line-through;opacity:.6;font-weight:700}
+.pc ul{list-style:none;margin-top:16px;padding:0}
+.pc li{padding:4px 0}
+.pc li::before{content:"✓ ";font-weight:900;color:var(--gold)}
+.pc.hot li::before{color:var(--gold2)}
+.pnote{color:var(--mut);margin-top:16px;font-size:15px}
+@media(max-width:760px){.price{grid-template-columns:minmax(0,1fr)}}
 .final{background:var(--g);color:#fff;text-align:center}
 .final h2{font-size:clamp(32px,4.5vw,52px)}
 .final p{color:#cfe0db;font-size:19px;margin:14px auto 28px;max-width:32em}
@@ -145,7 +158,7 @@ footer a{color:#d7e5e1}
 
 <nav class="top"><div class="w">
   <a href="#" class="mark" style="text-decoration:none" aria-label="مساعد">مُسَاعِد</a>
-  <div class="links"><a href="#features">المميزات</a><a href="#team">الفريق</a><a href="#start">إزاي تبدأ</a><a href="#faq">أسئلة</a></div>
+  <div class="links"><a href="#features">المميزات</a><a href="#team">الفريق</a><a href="#start">إزاي تبدأ</a><a href="#pricing">الأسعار</a><a href="#faq">أسئلة</a></div>
   <a class="btn gold js-contact" href="#contact">كلّمنا</a>
 </div></nav>
 
@@ -236,6 +249,24 @@ footer a{color:#d7e5e1}
   </div>
 </div></section>
 
+<section id="pricing" style="padding-top:0"><div class="w">
+  <h2>الأسعار</h2>
+  <div class="price">
+    <div class="pc hot">
+      <span class="tagp">لأول 5 عيادات بس</span>
+      <div class="amt">350 <small>جنيه في الشهر</small></div>
+      <div class="old">بدل 700</div>
+      <ul><li>لمدة 6 شهور</li><li>كل المميزات، من غير حد لعدد الدكاترة</li><li>بنجهّزلك العيادة بنفسنا</li></ul>
+    </div>
+    <div class="pc">
+      <span class="tagp">السعر العادي</span>
+      <div class="amt">700 <small>جنيه في الشهر</small></div>
+      <ul><li>كل المميزات، من غير حد لعدد الدكاترة</li><li>أول 3 شهور بنص السعر (350)</li><li>بنجهّزلك العيادة بنفسنا</li></ul>
+    </div>
+  </div>
+  <p class="pnote">عرض أول 5 عيادات بيخلص أول ما يكتمل العدد، وبعدها عرض أول 3 شهور بنص السعر بيبقى لأي عيادة جديدة.</p>
+</div></section>
+
 <section id="faq" style="padding-top:0"><div class="w">
   <h2>أسئلة بتتسأل كتير</h2>
   <div class="faq">
@@ -245,6 +276,7 @@ footer a{color:#d7e5e1}
     <details><summary>عندي أكتر من فرع؟</summary><p>في فروع، وكل فرع ليه مواعيده.</p></details>
     <details><summary>بيشتغل بالعربي؟</summary><p>أيوه، البرنامج بيشتغل بالعربي والإنجليزي.</p></details>
     <details><summary>لو حصلت مشكلة؟</summary><p>في زرار "عندي مشكلة" جوه التطبيق. بتكتب المشكلة، والرد بيوصلك جوه التطبيق.</p></details>
+    <details><summary>بكام؟</summary><p>700 جنيه في الشهر للعيادة كلها. أول 5 عيادات بـ 350 لمدة 6 شهور، وبعدها أي عيادة جديدة بتاخد أول 3 شهور بـ 350.</p></details>
     <details><summary>أقدر أجرّبه الأول؟</summary><p>أيوه. نسخة الديمو فيها داتا وهمية، وتقدر تجرّب فيها كل حاجة من موبايلك دلوقتي.</p></details>
   </div>
 </div></section>
