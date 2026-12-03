@@ -129,6 +129,9 @@ details p{padding:0 0 18px;color:#3b4d48}
 .pc li{padding:4px 0}
 .pc li::before{content:"✓ ";font-weight:900;color:var(--gold)}
 .pc.hot li::before{color:var(--gold2)}
+.pc{position:relative}.pc .was{position:relative;font-size:.55em;color:#9fb8b1;margin-left:10px}.pc .was::after{content:"";position:absolute;left:-6px;right:-6px;top:50%;height:5px;background:#e03b2f;border-radius:3px;transform:rotate(-14deg)}
+.pc .off{position:absolute;top:22px;left:22px;background:#e03b2f;color:#fff;font-weight:900;font-size:15px;padding:6px 14px;border-radius:999px;transform:rotate(-6deg)}
+.pc .pex{font-size:14px;opacity:.75;margin-top:10px}
 .pnote{color:var(--mut);margin-top:16px;font-size:15px}
 @media(max-width:760px){.price{grid-template-columns:minmax(0,1fr)}}
 .final{background:var(--g);color:#fff;text-align:center}
@@ -254,14 +257,15 @@ footer a{color:#d7e5e1}
   <div class="price">
     <div class="pc hot">
       <span class="tagp">لأول 5 عيادات بس</span>
-      <div class="amt">350 <small>جنيه في الشهر</small></div>
-      <div class="old">بدل 700</div>
-      <ul><li>لمدة 6 شهور</li><li>كل المميزات، من غير حد لعدد الدكاترة</li><li>بنجهّزلك العيادة بنفسنا</li></ul>
+      <div class="amt"><span class="was">700</span> 350 <small>جنيه في الشهر</small></div>
+      <span class="off">خصم 50%</span>
+      <ul><li>لمدة 6 شهور</li><li>كل البرنامج، بأي عدد دكاترة</li><li>بنجهّزلك العيادة بنفسنا</li></ul>
+      <p class="pex">ما عدا النوت الكلينيكال بالتسجيل (AI): إضافة منفصلة</p>
     </div>
     <div class="pc">
       <span class="tagp">السعر العادي</span>
       <div class="amt">700 <small>جنيه في الشهر</small></div>
-      <ul><li>كل المميزات، من غير حد لعدد الدكاترة</li><li>أول 3 شهور بنص السعر (350)</li><li>بنجهّزلك العيادة بنفسنا</li></ul>
+      <ul><li>كل البرنامج، بأي عدد دكاترة</li><li>أول 3 شهور بنص السعر (350)، ما عدا النوت بالتسجيل (AI)</li><li>بنجهّزلك العيادة بنفسنا</li></ul>
     </div>
   </div>
   <p class="pnote">عرض أول 5 عيادات بيخلص أول ما يكتمل العدد، وبعدها عرض أول 3 شهور بنص السعر بيبقى لأي عيادة جديدة.</p>
@@ -276,7 +280,7 @@ footer a{color:#d7e5e1}
     <details><summary>عندي أكتر من فرع؟</summary><p>في فروع، وكل فرع ليه مواعيده.</p></details>
     <details><summary>بيشتغل بالعربي؟</summary><p>أيوه، البرنامج بيشتغل بالعربي والإنجليزي.</p></details>
     <details><summary>لو حصلت مشكلة؟</summary><p>في زرار "عندي مشكلة" جوه التطبيق. بتكتب المشكلة، والرد بيوصلك جوه التطبيق.</p></details>
-    <details><summary>بكام؟</summary><p>700 جنيه في الشهر للعيادة كلها. أول 5 عيادات بـ 350 لمدة 6 شهور، وبعدها أي عيادة جديدة بتاخد أول 3 شهور بـ 350.</p></details>
+    <details><summary>بكام؟</summary><p>700 جنيه في الشهر للعيادة كلها. أول 5 عيادات بـ 350 لمدة 6 شهور، وبعدها أي عيادة جديدة بتاخد أول 3 شهور بـ 350. العروض دي على كل البرنامج ما عدا النوت الكلينيكال بالتسجيل (AI)، ودي إضافة منفصلة.</p></details>
     <details><summary>أقدر أجرّبه الأول؟</summary><p>أيوه. نسخة الديمو فيها داتا وهمية، وتقدر تجرّب فيها كل حاجة من موبايلك دلوقتي.</p></details>
   </div>
 </div></section>
