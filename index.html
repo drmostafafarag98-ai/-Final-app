@@ -1225,6 +1225,7 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
       <div id="undocList" style="display:none;margin-top:8px;"></div>
     </div>
     <div id="dashboardStatsView" style="display:none;">
+      <div id="mrCard" style="margin:6px 0 16px;"></div>
       <div class="section-title" style="margin-top:8px;display:flex;align-items:center;gap:6px;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg> Today</div>
       <div class="dashboard-stats-row" id="statsRow_today"></div>
 
@@ -7887,6 +7888,7 @@ async function loadDashboardStats(){
   renderStatsRow('month', monthStats);
   renderStatsRow('year', yearStats);
   loadDoctorStatsThisMonth();
+  try{ if(window.loadMusaedReport) window.loadMusaedReport(); }catch(e){}
   loadExpenses();
   loadTransfers();
   loadOtherIncome();
@@ -15024,6 +15026,132 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   }
   document.addEventListener('DOMContentLoaded', wire);
   if(document.readyState !== 'loading') wire();
+})();
+</script>
+<script id="musaedReport">
+// Monthly "Musaed report": what the app did for the clinic in a month, from the clinic's own data.
+(function(){
+  function ar(){ try{ return typeof appLang !== 'undefined' && appLang === 'ar'; }catch(e){ return false; } }
+  function T(en, a){ return ar() ? a : en; }
+  function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function num(n){ return Math.round(n || 0).toLocaleString('en'); }
+  var MONTHS_EN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var MONTHS_AR = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  var lastText = '', busy = false;
+  var paidRe = /^paid\s+([\d.,]+)\s*egp\s*\((cash|instapay)\)/i;
+  function noteTexts(ev){ return (ev.notes || []).map(function(n){ return String((n && n.text) || '').trim(); }); }
+  function paidOf(ev){ var t = 0; noteTexts(ev).forEach(function(x){ var m = x.match(paidRe); if(m){ var v = parseFloat(m[1].replace(/,/g, '')); if(!isNaN(v)) t += v; } }); return t; }
+  function isOnline(ev){ var n = (ev.notes || [])[0]; return !!(n && n.author === 'Online booking'); }
+  function monthLabel(ym){ var y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1; return (ar() ? MONTHS_AR[m] : MONTHS_EN[m]) + ' ' + y; }
+  function ymOf(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  function defaultYm(){ var n = new Date(); if(n.getDate() <= 5){ n = new Date(n.getFullYear(), n.getMonth() - 1, 1); } return ymOf(n); }
+
+  async function compute(ym){
+    var y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1, now = new Date();
+    var start = new Date(y, m, 1, 0, 0, 0), end = new Date(y, m + 1, 0, 23, 59, 59);
+    var isCurrent = end > now; if(isCurrent) end = now;
+    var r = await fetch(BACKEND_URL + '/api/appointments?start=' + encodeURIComponent(start.toISOString()) + '&end=' + encodeURIComponent(end.toISOString()), { headers: authHeader() });
+    if(!r.ok) throw new Error('Server error ' + r.status);
+    var items = (await r.json()) || [];
+    var active = items.filter(function(ev){ return ev.status !== 'cancelled' && !ev.deleted_at; });
+    var past = active.filter(function(ev){ return new Date(ev.start_time) <= now; });
+    var o = { ym: ym, isCurrent: isCurrent, visits: past.length, online: 0, onlineClosed: 0, onlinePaid: 0, pkg: 0, sent: 0, money: 0, doctors: 0, notes: 0, closed: null, diffDays: 0 };
+    var docs = {};
+    active.forEach(function(ev){
+      var texts = noteTexts(ev);
+      if(isOnline(ev)){
+        o.online++;
+        o.onlinePaid += paidOf(ev);
+        var h = new Date(ev.created_at || ev.start_time).getHours();
+        if(h >= 22 || h < 10) o.onlineClosed++;
+      }
+      if(texts.some(function(x){ return /^covered by package/i.test(x); })) o.pkg++;
+      if(texts.some(function(x){ return x.toLowerCase() === 'confirmation sent'; })) o.sent++;
+      o.money += paidOf(ev);
+    });
+    past.forEach(function(ev){ if(ev.doctor_name) docs[ev.doctor_name] = 1; });
+    o.doctors = Object.keys(docs).length;
+    try{
+      Object.keys(sessions || {}).forEach(function(id){
+        var x = sessions[id]; if(!x || !x.note) return;
+        var d = x.createdAt ? new Date(x.createdAt) : null;
+        if(d && d >= start && d <= end) o.notes++;
+      });
+    }catch(e){}
+    try{
+      var dr = await fetch(BACKEND_URL + '/api/daily-close/month?month=' + ym, { headers: authHeader() });
+      if(dr.ok){
+        var dj = await dr.json(); var closed = 0, diff = 0;
+        (dj.days || []).forEach(function(d){ var c = d.closing; if(!c) return; closed++; var left = Number(c.counted_cash) - d.app.cash + d.app.expCash; if(Math.abs(left) >= 1) diff++; });
+        o.closed = closed; o.diffDays = diff;
+      }
+    }catch(e){}
+    return o;
+  }
+
+  function tile(big, label, sub, accent){
+    var dim = !big || big === '0';
+    return '<div style="background:rgba(255,255,255,' + (accent ? '.12' : '.06') + ');border:1px solid rgba(243,220,159,' + (accent ? '.55' : '.22') + ');border-radius:14px;padding:12px 14px;' + (dim ? 'opacity:.55;' : '') + '">'
+      + '<div style="font-size:1.6rem;font-weight:800;line-height:1.1;color:#f3dc9f;">' + esc(big) + '</div>'
+      + '<div style="font-size:0.84rem;font-weight:700;margin-top:4px;">' + esc(label) + '</div>'
+      + (sub ? '<div style="font-size:0.74rem;opacity:.75;margin-top:2px;">' + esc(sub) + '</div>' : '') + '</div>';
+  }
+
+  function summaryText(o){
+    var L = ['كشف حساب مساعد · ' + MONTHS_AR[+o.ym.slice(5, 7) - 1] + ' ' + o.ym.slice(0, 4) + (o.isCurrent ? ' (لحد النهارده)' : '')];
+    if(o.online) L.push('• ' + o.online + ' حجز أونلاين' + (o.onlineClosed ? '، منهم ' + o.onlineClosed + ' والعيادة قافلة' : '') + (o.onlinePaid ? '، ودفعوا ' + num(o.onlinePaid) + ' ج لحد دلوقتي' : ''));
+    if(o.pkg) L.push('• ' + o.pkg + ' جلسة اتخصمت من الباكدجات لوحدها');
+    if(o.sent) L.push('• ' + o.sent + ' تأكيد واتساب اتبعت بضغطة');
+    if(o.closed) L.push('• قفل اليوم اتعمل ' + o.closed + ' يوم' + (o.diffDays ? '، ومسك فرق في الدرج ' + o.diffDays + ' مرة' : ''));
+    if(o.doctors) L.push('• مرتبات ' + o.doctors + ' دكاترة اتحسبت لوحدها، من ' + o.visits + ' زيارة');
+    if(o.notes) L.push('• ' + o.notes + ' نوت كلينيكال اتكتبت من تسجيل الجلسة');
+    if(o.money) L.push('• ' + num(o.money) + ' ج اتسجلوا، وكل جنيه معروف جه من أنهي زيارة');
+    return L.join('\n');
+  }
+
+  function render(o, months){
+    var box = document.getElementById('mrCard'); if(!box) return;
+    var opts = months.map(function(ym){ return '<option value="' + ym + '"' + (ym === o.ym ? ' selected' : '') + '>' + esc(monthLabel(ym)) + '</option>'; }).join('');
+    var hrs = o.sent * 2 / 60;
+    var tiles = [
+      tile(num(o.online), T('Online bookings', 'حجز أونلاين'), (o.onlineClosed ? T(o.onlineClosed + ' came while the clinic was closed', o.onlineClosed + ' منهم جه والعيادة قافلة') : '') + (o.onlinePaid ? (o.onlineClosed ? ' · ' : '') + T('paid ' + num(o.onlinePaid) + ' EGP so far', 'دفعوا ' + num(o.onlinePaid) + ' ج') : ''), true),
+      tile(num(o.pkg), T('Package sessions deducted by themselves', 'جلسة اتخصمت من الباكدج لوحدها'), T('nobody counted by hand', 'من غير ما حد يعدّ')),
+      tile(num(o.sent), T('WhatsApp confirmations in one tap', 'تأكيد واتساب بضغطة'), hrs >= 0.5 ? T('about ' + (Math.round(hrs * 2) / 2) + (Math.round(hrs * 2) / 2 === 1 ? ' hour' : ' hours') + ' of typing saved', 'حوالي ' + (Math.round(hrs * 2) / 2) + ' ساعة كتابة اتوفرت') : ''),
+      tile(o.closed == null ? '–' : num(o.closed), T('Days closed with Close the day', 'يوم اتقفل بـ "قفل اليوم"'), o.diffDays ? T('a cash difference was spotted on ' + o.diffDays + (o.diffDays === 1 ? ' day' : ' days'), 'اتمسك فرق في الدرج ' + o.diffDays + ' مرة') : ''),
+      tile(num(o.doctors), T('Doctors paid by automatic payroll', 'دكاترة مرتباتهم اتحسبت لوحدها'), T('from ' + num(o.visits) + ' visits', 'من ' + num(o.visits) + ' زيارة')),
+      tile(num(o.notes), T('Clinical notes from recordings', 'نوت اتكتبت من تسجيل الجلسة'), ''),
+      tile(num(o.money), T('EGP recorded, each linked to a visit', 'جنيه اتسجل، وكل جنيه معروف مصدره'), '')
+    ].join('');
+    box.innerHTML = '<div style="background:#123f3a;color:#fff;border-radius:18px;padding:16px;box-shadow:0 6px 18px rgba(18,63,58,.18);">'
+      + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px;">'
+      + '<div style="font-weight:800;font-size:1.05rem;">' + esc(T('Musaed report', 'كشف حساب مساعد')) + '</div>'
+      + '<select id="mrMonth" style="padding:6px 10px;border-radius:999px;border:1px solid rgba(243,220,159,.5);background:#0c2e2a;color:#fff;font-size:0.82rem;">' + opts + '</select></div>'
+      + '<div style="font-size:0.8rem;opacity:.8;margin-bottom:12px;">' + esc(T('What Musaed did for the clinic in ' + monthLabel(o.ym) + (o.isCurrent ? ' (so far)' : ''), 'مساعد عمل إيه للعيادة في ' + monthLabel(o.ym) + (o.isCurrent ? ' (لحد النهارده)' : ''))) + '</div>'
+      + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">' + tiles + '</div>'
+      + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;">'
+      + '<button type="button" id="mrCopy" style="background:#f3dc9f;color:#123f3a;border:none;border-radius:999px;padding:8px 16px;font-weight:800;font-size:0.82rem;cursor:pointer;">' + esc(T('Copy summary', 'انسخ الملخص')) + '</button>'
+      + '<span id="mrMsg" style="font-size:0.74rem;opacity:.75;">' + esc(T('No patient names in this report.', 'الكشف ده مفيهوش أسامي مرضى.')) + '</span></div></div>';
+    lastText = summaryText(o);
+    document.getElementById('mrMonth').onchange = function(){ load(this.value); };
+    document.getElementById('mrCopy').onclick = async function(){
+      var msg = document.getElementById('mrMsg');
+      try{ await navigator.clipboard.writeText(lastText); msg.textContent = T('Copied. Paste it anywhere.', 'اتنسخ. الصقه في أي حتة.'); }
+      catch(e){ window.prompt(T('Copy the summary:', 'انسخ الملخص:'), lastText); }
+    };
+  }
+
+  async function load(ym){
+    var box = document.getElementById('mrCard'); if(!box || busy) return;
+    if(typeof signedInDoctor === 'undefined' || !signedInDoctor || !(signedInDoctor.role === 'owner' || signedInDoctor.can_view_dashboard)){ box.innerHTML = ''; return; }
+    busy = true;
+    var months = []; var n = new Date(); for(var i = 0; i < 6; i++){ months.push(ymOf(new Date(n.getFullYear(), n.getMonth() - i, 1))); }
+    ym = ym || defaultYm();
+    if(!box.innerHTML) box.innerHTML = '<div style="background:#123f3a;color:#fff;border-radius:18px;padding:16px;font-size:0.85rem;opacity:.85;">' + esc(T('Musaed report: loading…', 'كشف حساب مساعد: بيحمّل…')) + '</div>';
+    try{ render(await compute(ym), months); }
+    catch(e){ box.innerHTML = '<div style="background:#123f3a;color:#fff;border-radius:18px;padding:14px;font-size:0.82rem;">' + esc(T('Musaed report could not load (' + e.message + ').', 'كشف الحساب ماتحمّلش (' + e.message + ').')) + '</div>'; }
+    finally{ busy = false; }
+  }
+  window.loadMusaedReport = load;
 })();
 </script>
 <script id="notifCenter">
