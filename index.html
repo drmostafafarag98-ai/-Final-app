@@ -15154,6 +15154,277 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   window.loadMusaedReport = load;
 })();
 </script>
+<script id="docsPlus">
+// Detailed invoice (one row per visit, from the calendar) + Medical report.
+// Both are extra options: the simple invoice and the prescription stay as they are.
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){ return escapeHtml(String(s == null ? '' : s)); };
+  var pad = function(n){ return String(n).padStart(2, '0'); };
+  var ymd = function(d){ return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
+  var dmy = function(d){ return pad(d.getDate()) + '-' + pad(d.getMonth()+1) + '-' + d.getFullYear(); };
+  var dmyStr = function(v){ var p = String(v || '').split('-'); return p.length === 3 ? (p[2] + '-' + p[1] + '-' + p[0]) : String(v || ''); };
+  var fmt = function(n){ return (Math.round(n * 100) / 100).toLocaleString('en-US'); };
+  var IN = 'padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.9rem;width:100%;box-sizing:border-box;';
+  var LB = 'font-size:0.78rem;color:#5b6863;';
+
+  function overlay(id, title, body, foot){
+    var o = document.createElement('div');
+    o.id = id;
+    o.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:95;align-items:center;justify-content:center;padding:16px;padding-top:calc(16px + env(safe-area-inset-top));';
+    o.innerHTML = '<div style="background:var(--panel);border-radius:var(--radius);max-width:560px;width:100%;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);"><span style="font-weight:700;color:var(--maroon);">' + title + '</span><button type="button" data-close style="background:transparent;border:none;font-size:1.3rem;cursor:pointer;color:var(--maroon);">×</button></div>'
+      + '<div style="padding:14px 16px;flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">' + body + '</div>'
+      + '<div style="display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap;">' + foot + '</div></div>';
+    o.addEventListener('click', function(e){ if(e.target === o || e.target.hasAttribute('data-close')) o.style.display = 'none'; });
+    document.body.appendChild(o);
+    return o;
+  }
+  function doctorList(inputId){
+    loadReportDoctorNames().then(function(ns){
+      var inp = $(inputId); if(!inp || !ns.length) return;
+      var dl = $(inputId + 'List');
+      if(!dl){ dl = document.createElement('datalist'); dl.id = inputId + 'List'; inp.after(dl); inp.setAttribute('list', dl.id); }
+      dl.innerHTML = ns.map(function(n){ return '<option value="' + esc(n) + '"></option>'; }).join('');
+    });
+  }
+  function ownName(){ return (signedInDoctor && (signedInDoctor.name || signedInDoctor.email)) || clinicianName || ''; }
+
+  // Shared letterhead: logo on top, stamp + signature, clinic address at the bottom.
+  function pageHtml(inner, last){
+    return '<div class="rx-page dp-page" style="min-height:276mm;' + (last ? '' : 'break-after:page;page-break-after:always;') + '">'
+      + '<div style="text-align:center;"><img src="' + clinicLogoSrc() + '" style="max-height:90px;max-width:260px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;"></div>'
+      + inner
+      + (isEmpowerBrand() ? '<div class="inv-bottom-triangle"></div>' : '')
+      + '<div class="inv-footer-text" ' + (isEmpowerBrand() ? '' : 'style="left:18mm;bottom:12mm;border-top:1px solid #c9d0cc;padding-top:6px;"') + '><span>' + esc(CLINIC.address) + '</span><span>&#9742; ' + esc(CLINIC.phone) + '</span></div></div>';
+  }
+  function signBlock(doctor){
+    return '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:26px;gap:20px;">'
+      + '<div class="rx-stamp" style="margin:0;"><img src="' + clinicStampSrc() + '" style="width:170px;"></div>'
+      + '<div style="text-align:center;min-width:200px;">' + (doctor ? '<div style="font-weight:700;margin-bottom:4px;">' + esc(doctor) + '</div>' : '')
+      + '<div style="border-bottom:1px solid #333;height:1.6em;"></div><div style="font-size:0.85rem;color:#555;margin-top:4px;">Signature</div></div></div>';
+  }
+  function printPages(pages, title){
+    var c = $('printableNote');
+    c.className = 'rx-mode';
+    c.style.setProperty('--rx-red', isEmpowerBrand() ? '#b23b3b' : '#1f4e8c');
+    c.innerHTML = '<style>.dp-page{padding-bottom:30mm !important;} .dp-t{width:100%;border-collapse:collapse;margin-top:18px;} .dp-t th,.dp-t td{border:1px solid var(--rx-navy,#1f3547);padding:8px 10px;font-size:0.95rem;} .dp-t th{background:#f4f6f5;font-weight:700;} .dp-t td.n,.dp-t th.n{text-align:center;width:36px;} .dp-t td.a,.dp-t th.a{text-align:right;width:120px;white-space:nowrap;} .dp-t td.d,.dp-t th.d{width:120px;white-space:nowrap;} .dp-t tr.tot td{font-weight:800;background:#f4f6f5;} .dp-h{font-size:1.6rem;font-weight:800;color:#1f4e8c;text-align:center;text-decoration:underline;margin:22px 0 16px;} .dp-f{display:flex;justify-content:space-between;gap:16px;font-size:1rem;margin:6px 0;} .dp-f b{white-space:nowrap;}</style>' + pages.join('');
+    printWhenReady(title);
+    c.className = '';
+  }
+
+  /* ---------------- Detailed invoice ---------------- */
+  var visits = [];
+  var di = overlay('detInvOverlay', 'Detailed invoice (session by session)',
+    '<div style="' + LB + '">One row for every visit, with its date and amount, taken from the patient&#39;s visits on the calendar. Untick a row to leave it out.</div>'
+    + '<label style="' + LB + '">Patient&#39;s name</label><input type="text" id="diPatient" style="' + IN + '">'
+    + '<div style="display:flex;gap:8px;"><div style="flex:1;"><label style="' + LB + '">Invoice date</label><input type="date" id="diDate" style="' + IN + '"></div>'
+    + '<div style="flex:1;"><label style="' + LB + '">Sessions per page</label><input type="number" id="diPer" min="1" max="20" value="12" style="' + IN + '"></div></div>'
+    + '<label style="' + LB + '">Doctor&#39;s name (above the signature)</label><input type="text" id="diDoctor" style="' + IN + '">'
+    + '<div style="display:flex;gap:8px;"><div style="flex:1;"><label style="' + LB + '">Session is written as</label><input type="text" id="diLabel" value="Physiotherapy Session" style="' + IN + '"></div>'
+    + '<div style="flex:1;"><label style="' + LB + '">Check-up is written as</label><input type="text" id="diExamLabel" value="Physiotherapy Assessment" style="' + IN + '"></div></div>'
+    + '<button type="button" class="ghost" id="diLoad">Load this patient&#39;s visits</button>'
+    + '<div id="diList" style="font-size:0.85rem;"></div>'
+    + '<div id="diFill" style="display:none;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:10px;">'
+    + '<div style="' + LB + 'margin-bottom:6px;">Fill the amounts (you can still edit any row):</div>'
+    + '<div style="display:flex;gap:6px;margin-bottom:6px;"><input type="number" id="diEach" placeholder="Price per session" style="' + IN + 'flex:1;"><button type="button" class="ghost" id="diEachBtn" style="white-space:nowrap;">Same for all</button></div>'
+    + '<div style="display:flex;gap:6px;"><input type="number" id="diPage" placeholder="Package price per page" style="' + IN + 'flex:1;"><button type="button" class="ghost" id="diPageBtn" style="white-space:nowrap;">Split on page</button></div></div>'
+    + '<div id="diStatus" style="font-size:0.8rem;color:#a33d3d;"></div>',
+    '<button type="button" class="primary" id="diPrint">Print / Save as PDF</button>');
+
+  function rowsChecked(){ return visits.filter(function(v){ return v.on; }); }
+  function renderList(){
+    var box = $('diList');
+    if(!visits.length){ box.innerHTML = ''; $('diFill').style.display = 'none'; return; }
+    $('diFill').style.display = 'block';
+    var on = rowsChecked(), sum = on.reduce(function(a, v){ return a + (parseFloat(v.amount) || 0); }, 0);
+    box.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:6px;"><b>' + on.length + ' of ' + visits.length + ' visits</b><span>Total: <b>' + fmt(sum) + ' EGP</b></span></div>'
+      + visits.map(function(v, i){
+        return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);' + (v.on ? '' : 'opacity:.45;') + '">'
+          + '<input type="checkbox" data-i="' + i + '" ' + (v.on ? 'checked' : '') + ' style="width:18px;height:18px;flex:none;">'
+          + '<span style="flex:1;min-width:0;">' + esc(dmy(v.d)) + ' · ' + (v.exam ? 'Check-up' : 'Session') + (v.note ? '<br><span style="font-size:0.72rem;color:#8a938e;">' + esc(v.note) + '</span>' : '') + '</span>'
+          + '<input type="number" data-a="' + i + '" value="' + esc(v.amount) + '" placeholder="EGP" style="width:96px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:0.85rem;"></div>';
+      }).join('');
+  }
+  $('diList').addEventListener('change', function(e){
+    var i = e.target.getAttribute('data-i');
+    if(i != null){ visits[+i].on = e.target.checked; renderList(); }
+  });
+  $('diList').addEventListener('input', function(e){
+    var i = e.target.getAttribute('data-a');
+    if(i != null){ visits[+i].amount = e.target.value; }
+  });
+  $('diList').addEventListener('focusout', function(e){ if(e.target.getAttribute('data-a') != null) renderList(); });
+
+  async function loadVisits(){
+    var name = $('diPatient').value.trim();
+    $('diStatus').textContent = '';
+    if(!name){ $('diStatus').textContent = 'Write the patient name first.'; return; }
+    $('diList').innerHTML = '<span style="color:#8a938e;">Loading…</span>';
+    try{
+      var res = await fetch(BACKEND_URL + '/api/appointments/search-by-patient?q=' + encodeURIComponent(name), { headers: authHeader() });
+      if(!res.ok) throw new Error('Server error ' + res.status);
+      var items = onlyExactPatient(await res.json(), name);
+      var ph = pdPhoneFor(name);
+      if(ph){
+        try{
+          var pr = await fetch(BACKEND_URL + '/api/appointments/search-by-patient?phone=' + encodeURIComponent(ph), { headers: authHeader() });
+          if(pr.ok){ var have = new Set(items.map(function(x){ return x.id; })); (await pr.json()).forEach(function(x){ if(!have.has(x.id)) items.push(x); }); }
+        }catch(e){}
+      }
+      var now = Date.now();
+      visits = items.filter(function(ev){
+        return ev.start_time && ev.status !== 'cancelled' && ev.status !== 'no_show' && new Date(ev.start_time).getTime() <= now;
+      }).sort(function(a, b){ return new Date(a.start_time) - new Date(b.start_time); }).map(function(ev){
+        var amount = '', note = '';
+        (ev.notes || []).forEach(function(n){
+          var t = String(n.text || '').trim();
+          var m = t.match(/^paid\s+([\d.,]+)\s*egp\s*\((cash|instapay)\)/i);
+          if(m){
+            if(/starts a package of/i.test(t)) note = 'Paid ' + m[1] + ' EGP for a package';
+            else amount = String((parseFloat(amount) || 0) + parseFloat(m[1].replace(/,/g, '')));
+          }
+          var pk = t.match(/^covered by package.*?session\s*(\d+)\s*of\s*(\d+)/i);
+          if(pk && !note) note = 'Package session ' + pk[1] + ' of ' + pk[2];
+        });
+        return { d: new Date(ev.start_time), exam: ev.visit_type === 'checkup', amount: amount, note: note, on: true };
+      });
+      if(!visits.length){ $('diList').innerHTML = '<span style="color:#8a938e;">No past visits found for this name.</span>'; $('diFill').style.display = 'none'; return; }
+      renderList();
+    }catch(e){
+      $('diList').innerHTML = '<span style="color:#a33d3d;">Could not load: ' + esc(e.message || e) + '</span>';
+    }
+  }
+  $('diLoad').addEventListener('click', loadVisits);
+  $('diEachBtn').addEventListener('click', function(){
+    var p = $('diEach').value; if(p === '') return;
+    rowsChecked().forEach(function(v){ v.amount = p; }); renderList();
+  });
+  $('diPageBtn').addEventListener('click', function(){
+    var total = Math.round(parseFloat($('diPage').value)); if(!(total > 0)) return;
+    var per = Math.max(1, parseInt($('diPer').value, 10) || 12), on = rowsChecked();
+    for(var s = 0; s < on.length; s += per){
+      var chunk = on.slice(s, s + per), base = Math.floor(total / chunk.length), extra = total - base * chunk.length;
+      chunk.forEach(function(v, k){ v.amount = String(base + (k < extra ? 1 : 0)); });
+    }
+    renderList();
+  });
+
+  function printDetailed(){
+    var name = $('diPatient').value.trim(), on = rowsChecked();
+    $('diStatus').textContent = '';
+    if(!name){ $('diStatus').textContent = 'Write the patient name first.'; return; }
+    if(!on.length){ $('diStatus').textContent = 'Load the visits and keep at least one ticked.'; return; }
+    if(on.some(function(v){ return v.amount === '' || isNaN(parseFloat(v.amount)); })){ $('diStatus').textContent = 'Some ticked rows have no amount.'; return; }
+    var per = Math.max(1, parseInt($('diPer').value, 10) || 12);
+    var dateTxt = dmyStr($('diDate').value) || dmy(new Date());
+    var doctor = $('diDoctor').value.trim(), sLabel = $('diLabel').value.trim() || 'Physiotherapy Session', eLabel = $('diExamLabel').value.trim() || 'Physiotherapy Assessment';
+    var pages = [], n = 0, grand = 0, count = Math.ceil(on.length / per);
+    for(var s = 0; s < on.length; s += per){
+      var chunk = on.slice(s, s + per), sum = 0;
+      var rows = chunk.map(function(v){
+        n++; var a = parseFloat(v.amount); sum += a;
+        return '<tr><td class="n">' + n + '</td><td class="d">' + esc(dmy(v.d)) + '</td><td>' + esc(v.exam ? eLabel : sLabel) + '</td><td class="a">' + fmt(a) + ' EGP</td></tr>';
+      }).join('');
+      grand += sum;
+      var inner = '<div class="dp-h">Invoice</div>'
+        + '<div class="dp-f"><span><b>Patient Name :</b> ' + esc(name) + '</span><span><b>Date :</b> ' + esc(dateTxt) + '</span></div>'
+        + (count > 1 ? '<div class="dp-f"><span></span><span><b>Page</b> ' + (pages.length + 1) + ' of ' + count + '</span></div>' : '')
+        + '<table class="dp-t"><tr><th class="n">#</th><th class="d">Date</th><th>Service</th><th class="a">Amount</th></tr>' + rows
+        + '<tr class="tot"><td colspan="3" style="text-align:center;">Total Paid' + (count > 1 ? ' (this page)' : '') + '</td><td class="a">' + fmt(sum) + ' EGP</td></tr></table>'
+        + signBlock(doctor);
+      pages.push(inner);
+    }
+    if(count > 1){
+      pages[count - 1] = pages[count - 1].replace('</table>', '<tr class="tot"><td colspan="3" style="text-align:center;">Grand Total (' + on.length + ' visits)</td><td class="a">' + fmt(grand) + ' EGP</td></tr></table>');
+    }
+    di.style.display = 'none';
+    printPages(pages.map(function(p, i){ return pageHtml(p, i === pages.length - 1); }), name + ' - Detailed invoice');
+  }
+  $('diPrint').addEventListener('click', printDetailed);
+
+  function openDetailed(){
+    var src = $('invoicePatientInput') && $('invoicePatientInput').value.trim();
+    $('diPatient').value = src || ($('patientName') && $('patientName').value) || '';
+    $('diDoctor').value = ($('invoiceDoctorInput') && $('invoiceDoctorInput').value.trim()) || ownName();
+    $('diDate').value = ymd(new Date());
+    $('diStatus').textContent = '';
+    visits = []; renderList();
+    doctorList('diDoctor');
+    if($('invoiceOverlay')) $('invoiceOverlay').style.display = 'none';
+    di.style.display = 'flex';
+    if($('diPatient').value) loadVisits();
+  }
+  var invFoot = $('downloadInvoicePdfBtn') && $('downloadInvoicePdfBtn').parentNode;
+  if(invFoot){
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'ghost'; b.id = 'openDetailedInvoiceBtn';
+    b.textContent = 'Detailed (date by date)';
+    b.addEventListener('click', openDetailed);
+    invFoot.appendChild(b);
+  }
+
+  /* ---------------- Medical report ---------------- */
+  var TREATS = ['Manual Therapy', 'Electrotherapy', 'Ultrasound', 'Laser', 'Shock Wave Therapy', 'Therapeutic Exercise', 'Kinesio Taping', 'Dry Needling', 'Traction', 'Heat / Cold Therapy'];
+  var mr = overlay('medRepOverlay', 'Medical report (To whom it may concern)',
+    '<label style="' + LB + '">Patient&#39;s name</label>'
+    + '<div style="display:flex;gap:6px;"><select id="mrTitle" style="' + IN + 'width:auto;flex:none;"><option>Mr.</option><option>Mrs.</option><option>Ms.</option></select><input type="text" id="mrPatient" style="' + IN + 'flex:1;"></div>'
+    + '<div style="display:flex;gap:8px;"><div style="flex:1;"><label style="' + LB + '">Report date</label><input type="date" id="mrDate" style="' + IN + '"></div>'
+    + '<div style="flex:1;"><label style="' + LB + '">Sessions needed</label><input type="number" id="mrSessions" min="1" placeholder="e.g. 12" style="' + IN + '"></div></div>'
+    + '<label style="' + LB + '">Referred because of (diagnosis / complaint)</label><input type="text" id="mrDx" placeholder="e.g. LT Supraspinatus Tendinitis" style="' + IN + '">'
+    + '<label style="' + LB + '">The sessions include</label>'
+    + '<div id="mrTreats" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">' + TREATS.map(function(t){ return '<label style="display:flex;gap:8px;align-items:center;font-size:0.85rem;"><input type="checkbox" value="' + esc(t) + '" style="width:18px;height:18px;">' + esc(t) + '</label>'; }).join('') + '</div>'
+    + '<input type="text" id="mrOther" placeholder="Other (comma separated)" style="' + IN + '">'
+    + '<label style="' + LB + '">Extra notes (optional)</label><textarea id="mrNotes" rows="3" placeholder="e.g. The patient is advised to avoid lifting heavy objects." style="' + IN + 'font-family:inherit;resize:vertical;"></textarea>'
+    + '<label style="' + LB + '">Doctor&#39;s name</label><input type="text" id="mrDoctor" style="' + IN + '">'
+    + '<div id="mrStatus" style="font-size:0.8rem;color:#a33d3d;"></div>',
+    '<button type="button" class="primary" id="mrPrint">Print / Save as PDF</button>');
+
+  function printReport(){
+    var name = $('mrPatient').value.trim(), dx = $('mrDx').value.trim(), title = $('mrTitle').value;
+    var sess = $('mrSessions').value.trim(), doctor = $('mrDoctor').value.trim(), notes = $('mrNotes').value.trim();
+    var list = Array.prototype.slice.call(document.querySelectorAll('#mrTreats input:checked')).map(function(x){ return x.value; })
+      .concat($('mrOther').value.split(',').map(function(s){ return s.trim(); }).filter(Boolean));
+    $('mrStatus').textContent = '';
+    if(!name || !dx){ $('mrStatus').textContent = 'Write the patient name and the diagnosis.'; return; }
+    var he = title === 'Mr.' ? 'He' : 'She', his = title === 'Mr.' ? 'his' : 'her';
+    var drLine = doctor ? (/^dr\.?\s/i.test(doctor) ? doctor : 'Dr. ' + doctor) : '';
+    var inner = '<div style="text-align:right;font-weight:700;margin-top:18px;">Date: ' + esc(dmyStr($('mrDate').value) || dmy(new Date())) + '</div>'
+      + '<div class="dp-h" style="margin:14px 0 4px;">Medical Report</div>'
+      + '<div style="text-align:center;font-weight:700;text-decoration:underline;margin-bottom:22px;">To whom it may concern</div>'
+      + '<div style="font-size:1.05rem;line-height:2;">'
+      + '<div><b>Concerning ' + esc(title + ' ' + name) + '</b></div>'
+      + '<div>This patient was referred to us because of ' + his + ' <b>' + esc(dx) + '</b>.</div>'
+      + (sess ? '<div>' + he + ' will need <b>' + esc(sess) + '</b> sessions of physiotherapy.</div>' : '')
+      + (list.length ? '<div style="margin-top:6px;">The sessions include the following:</div><ul style="margin:4px 0 0 0;padding-left:26px;">' + list.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '')
+      + (notes ? '<div style="margin-top:10px;white-space:pre-wrap;">' + esc(notes) + '</div>' : '')
+      + '<div style="margin-top:22px;">For more information, please contact us.</div></div>'
+      + signBlock(drLine);
+    mr.style.display = 'none';
+    printPages([pageHtml(inner, true)], name + ' - Medical report');
+  }
+  $('mrPrint').addEventListener('click', printReport);
+
+  function openReport(){
+    $('mrPatient').value = ($('patientName') && $('patientName').value) || '';
+    $('mrDate').value = ymd(new Date());
+    $('mrDoctor').value = ownName();
+    $('mrStatus').textContent = '';
+    doctorList('mrDoctor');
+    mr.style.display = 'flex';
+  }
+  var rxBtn = $('openInvoiceBtn');
+  if(rxBtn){
+    var mb = rxBtn.cloneNode(true);
+    mb.id = 'openMedReportBtn';
+    mb.innerHTML = rxBtn.querySelector('svg').outerHTML + ' Medical report';
+    mb.addEventListener('click', openReport);
+    rxBtn.after(mb);
+  }
+  window.openDetailedInvoice = openDetailed;
+  window.openMedicalReport = openReport;
+})();
+</script>
 <script id="notifCenter">
 // ---- In-app notification center (bell, top right) ----
 // 1) "Needs you": the reminder bars (training reminders, event-duty reminder) no longer pop up at the
