@@ -15191,8 +15191,10 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   function ownName(){ return (signedInDoctor && (signedInDoctor.name || signedInDoctor.email)) || clinicianName || ''; }
 
   // Shared letterhead: logo on top, stamp + signature, clinic address at the bottom.
-  function pageHtml(inner, last){
-    return '<div class="rx-page dp-page" style="min-height:276mm;' + (last ? '' : 'break-after:page;page-break-after:always;') + '">'
+  // fixed=true: every page is exactly the same size (logo at the top, address at the bottom, all inside the border)
+  // so a long invoice never pushes its footer onto an extra sheet.
+  function pageHtml(inner, last, fixed){
+    return '<div class="rx-page dp-page' + (fixed ? ' dp-fixed' + (fixed === 'dense' ? ' dp-dense' : '') : '') + '" style="' + (fixed ? 'height:270mm;overflow:hidden;' : 'min-height:276mm;') + (last ? '' : 'break-after:page;page-break-after:always;') + '">'
       + '<div style="text-align:center;"><img src="' + clinicLogoSrc() + '" style="max-height:90px;max-width:260px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;"></div>'
       + inner
       + (isEmpowerBrand() ? '<div class="inv-bottom-triangle"></div>' : '')
@@ -15208,7 +15210,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     var c = $('printableNote');
     c.className = 'rx-mode';
     c.style.setProperty('--rx-red', isEmpowerBrand() ? '#b23b3b' : '#1f4e8c');
-    c.innerHTML = '<style>.dp-page{padding-bottom:30mm !important;} .dp-t{width:100%;border-collapse:collapse;margin-top:18px;} .dp-t th,.dp-t td{border:1px solid var(--rx-navy,#1f3547);padding:8px 10px;font-size:0.95rem;} .dp-t th{background:#f4f6f5;font-weight:700;} .dp-t td.n,.dp-t th.n{text-align:center;width:36px;} .dp-t td.a,.dp-t th.a{text-align:right;width:120px;white-space:nowrap;} .dp-t td.d,.dp-t th.d{width:120px;white-space:nowrap;} .dp-t tr.tot td{font-weight:800;background:#f4f6f5;} .dp-h{font-size:1.6rem;font-weight:800;color:#1f4e8c;text-align:center;text-decoration:underline;margin:22px 0 16px;} .dp-f{display:flex;justify-content:space-between;gap:16px;font-size:1rem;margin:6px 0;} .dp-f b{white-space:nowrap;}</style>' + pages.join('');
+    c.innerHTML = '<style>.dp-page{padding-bottom:30mm !important;} .dp-t{width:100%;border-collapse:collapse;margin-top:18px;} .dp-t th,.dp-t td{border:1px solid var(--rx-navy,#1f3547);padding:8px 10px;font-size:0.95rem;} .dp-t th{background:#f4f6f5;font-weight:700;} .dp-t td.n,.dp-t th.n{text-align:center;width:36px;} .dp-t td.a,.dp-t th.a{text-align:right;width:120px;white-space:nowrap;} .dp-t td.d,.dp-t th.d{width:120px;white-space:nowrap;} .dp-t tr.tot td{font-weight:800;background:#f4f6f5;} .dp-fixed{padding-top:12mm !important;} .dp-fixed > div[style*="margin-top:26px"]{margin-top:12px !important;} .dp-fixed .rx-stamp img{width:140px !important;} .dp-fixed .dp-h{margin:14px 0 10px;} .dp-fixed .dp-t{margin-top:12px;} .dp-fixed .dp-t th,.dp-fixed .dp-t td{padding:6px 10px;} .dp-fixed.dp-dense .dp-t th,.dp-fixed.dp-dense .dp-t td{padding:3px 8px;font-size:0.85rem;} .dp-h{font-size:1.6rem;font-weight:800;color:#1f4e8c;text-align:center;text-decoration:underline;margin:22px 0 16px;} .dp-f{display:flex;justify-content:space-between;gap:16px;font-size:1rem;margin:6px 0;} .dp-f b{white-space:nowrap;}</style>' + pages.join('');
     printWhenReady(title);
     c.className = '';
   }
@@ -15339,7 +15341,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       pages[count - 1] = pages[count - 1].replace('</table>', '<tr class="tot"><td colspan="3" style="text-align:center;">Grand Total (' + on.length + ' visits)</td><td class="a">' + fmt(grand) + ' EGP</td></tr></table>');
     }
     di.style.display = 'none';
-    printPages(pages.map(function(p, i){ return pageHtml(p, i === pages.length - 1); }), name + ' - Detailed invoice');
+    printPages(pages.map(function(p, i){ return pageHtml(p, i === pages.length - 1, per > 13 ? 'dense' : true); }), name + ' - Detailed invoice');
   }
   $('diPrint').addEventListener('click', printDetailed);
 
