@@ -15228,6 +15228,34 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       document.head.appendChild(t);
     });
   }
+  // The file is ready: the person taps once more (a fresh tap is needed for the phone's share sheet),
+  // and if sharing / downloading is blocked in this browser they can still save the page pictures.
+  function showPdfReady(blob, fname, shots){
+    var old = $('pdfReadyOverlay'); if(old) old.remove();
+    var url = URL.createObjectURL(blob);
+    var o = document.createElement('div');
+    o.id = 'pdfReadyOverlay';
+    o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:97;display:flex;align-items:center;justify-content:center;padding:16px;padding-top:calc(16px + env(safe-area-inset-top));';
+    var canShareFile = false, file = null;
+    try{ file = new File([blob], fname, { type: 'application/pdf' }); canShareFile = !!(navigator.canShare && navigator.canShare({ files: [file] })); }catch(e){}
+    o.innerHTML = '<div style="background:var(--panel);border-radius:var(--radius);max-width:520px;width:100%;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);"><span style="font-weight:700;color:var(--maroon);">PDF ready</span><button type="button" data-x style="background:transparent;border:none;font-size:1.3rem;cursor:pointer;color:var(--maroon);">×</button></div>'
+      + '<div style="padding:12px 16px;display:flex;flex-direction:column;gap:8px;">'
+      + (canShareFile ? '<button type="button" class="primary" data-share>Send / Save the PDF (WhatsApp, Drive, Files…)</button>' : '')
+      + '<a class="ghost" data-dl href="' + url + '" download="' + esc(fname) + '" style="display:block;text-align:center;padding:11px;border:1px solid var(--line);border-radius:var(--radius);text-decoration:none;color:inherit;">Download the PDF</a>'
+      + '<div data-msg style="font-size:0.78rem;color:#5b6863;">If neither works here, press and hold a page below and choose <b>Download image</b>, or open the app in Chrome (⋮ → Open in Chrome).</div></div>'
+      + '<div style="flex:1;overflow-y:auto;padding:0 16px 16px;display:flex;flex-direction:column;gap:10px;">' + shots.map(function(src){ return '<img src="' + src + '" style="width:100%;border:1px solid var(--line);border-radius:8px;background:#fff;">'; }).join('') + '</div></div>';
+    o.addEventListener('click', function(e){
+      if(e.target === o || e.target.hasAttribute('data-x')){ o.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 1000); return; }
+      if(e.target.hasAttribute('data-share')){
+        navigator.share({ files: [file], title: fname }).catch(function(err){
+          if(err && err.name === 'AbortError') return;
+          o.querySelector('[data-msg]').innerHTML = 'Sharing is blocked in this window. Press <b>Download the PDF</b>, or press and hold a page below and choose <b>Download image</b>.';
+        });
+      }
+    });
+    document.body.appendChild(o);
+  }
   async function downloadPdf(build, statusEl){
     var c = $('printableNote'), keep = c.getAttribute('style') || '';
     statusEl.style.color = '#8a938e';
@@ -15242,24 +15270,19 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       await Promise.all(imgs.map(function(im){ return (im.complete && im.naturalWidth) ? null : (im.decode ? im.decode().catch(function(){}) : null); }));
       var pages = Array.prototype.slice.call(c.querySelectorAll('.rx-page'));
       var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+      var shots = [];
       for(var i = 0; i < pages.length; i++){
         pages[i].style.border = 'none';
         var canvas = await window.html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true, windowWidth: pages[i].scrollWidth });
         var h = Math.min(297, canvas.height * 210 / canvas.width);
         if(i) pdf.addPage();
-        pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, h);
+        var shot = canvas.toDataURL('image/jpeg', 0.92); shots.push(shot);
+        pdf.addImage(shot, 'JPEG', 0, 0, 210, h);
       }
       var fname = String(lastTitle).replace(/[\\/:*?"<>|]/g, '').trim() + '.pdf';
       var blob = pdf.output('blob');
-      var file = null;
-      try{ file = new File([blob], fname, { type: 'application/pdf' }); }catch(e){}
-      if(file && navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)){
-        try{ await navigator.share({ files: [file], title: fname }); statusEl.textContent = ''; return; }catch(e){ if(e && e.name === 'AbortError'){ statusEl.textContent = ''; return; } }
-      }
-      var url = URL.createObjectURL(blob), a = document.createElement('a');
-      a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
-      statusEl.textContent = 'Done: the PDF is in your Downloads.';
+      statusEl.textContent = '';
+      showPdfReady(blob, fname, shots);
     }catch(err){
       statusEl.style.color = '#a33d3d';
       statusEl.textContent = 'Could not make the PDF: ' + (err.message || err);
