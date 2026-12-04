@@ -15158,6 +15158,8 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
 // Detailed invoice (one row per visit, from the calendar) + Medical report.
 // Both are extra options: the simple invoice and the prescription stay as they are.
 (function(){
+  // Test switch: app.musaedapp.com/?nodp=1 runs the app without this script (to check whether it affects printing).
+  try{ if(/[?&]nodp=1\b/.test(location.search)){ console.log('docsPlus skipped (nodp=1)'); return; } }catch(e){}
   var $ = function(id){ return document.getElementById(id); };
   var esc = function(s){ return escapeHtml(String(s == null ? '' : s)); };
   var pad = function(n){ return String(n).padStart(2, '0'); };
