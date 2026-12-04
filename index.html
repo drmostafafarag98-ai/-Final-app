@@ -15206,17 +15206,37 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       + '<div style="text-align:center;min-width:200px;">' + (doctor ? '<div style="font-weight:700;margin-bottom:4px;">' + esc(doctor) + '</div>' : '')
       + '<div style="border-bottom:1px solid #333;height:1.6em;"></div><div style="font-size:0.85rem;color:#555;margin-top:4px;">Signature</div></div></div>';
   }
+  // Print straight from the tap when the page is already built and its pictures are loaded:
+  // Chrome on Android can ignore a print() that comes a second or more after the tap.
   function printPages(pages, title){
+    var c = $('printableNote');
     fillPages(pages, title);
-    printWhenReady(title);
-    $('printableNote').className = '';
+    var imgs = Array.prototype.slice.call(c.querySelectorAll('img'));
+    var ready = imgs.every(function(im){ return im.complete && im.naturalWidth > 0; });
+    var reset = function(){ window.removeEventListener('afterprint', reset); if(c.__dpHtml) c.className = ''; };
+    window.addEventListener('afterprint', reset);
+    setTimeout(reset, 60000);
+    if(ready && !/iPhone|iPad|iPod/i.test(navigator.userAgent)){
+      var originalTitle = document.title, clean = String(title || '').replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
+      if(clean) document.title = clean;
+      var back = function(){ document.title = originalTitle; window.removeEventListener('afterprint', back); };
+      window.addEventListener('afterprint', back);
+      setTimeout(back, 60000);
+      window.print();
+    }else{
+      printWhenReady(title);
+    }
   }
+  // Builds the pages into the print area. Unchanged pages are not rebuilt, so their pictures stay loaded.
   function fillPages(pages, title){
     var c = $('printableNote');
     c.className = 'rx-mode';
     c.style.setProperty('--rx-red', isEmpowerBrand() ? '#b23b3b' : '#1f4e8c');
-    c.innerHTML = '<style>.dp-page{padding-bottom:30mm !important;} .dp-t{width:100%;border-collapse:collapse;margin-top:18px;} .dp-t th,.dp-t td{border:1px solid var(--rx-navy,#1f3547);padding:8px 10px;font-size:0.95rem;} .dp-t th{background:#f4f6f5;font-weight:700;} .dp-t td.n,.dp-t th.n{text-align:center;width:36px;} .dp-t td.a,.dp-t th.a{text-align:right;width:120px;white-space:nowrap;} .dp-t td.d,.dp-t th.d{width:120px;white-space:nowrap;} .dp-t tr.tot td{font-weight:800;background:#f4f6f5;} .dp-fixed{padding-top:12mm !important;} .dp-fixed > div[style*="margin-top:26px"]{margin-top:12px !important;} .dp-fixed .rx-stamp img{width:140px !important;} .dp-fixed .dp-h{margin:14px 0 10px;} .dp-fixed .dp-t{margin-top:12px;} .dp-fixed .dp-t th,.dp-fixed .dp-t td{padding:6px 10px;} .dp-fixed.dp-dense .dp-t th,.dp-fixed.dp-dense .dp-t td{padding:3px 8px;font-size:0.85rem;} .dp-h{font-size:1.6rem;font-weight:800;color:#1f4e8c;text-align:center;text-decoration:underline;margin:22px 0 16px;} .dp-f{display:flex;justify-content:space-between;gap:16px;font-size:1rem;margin:6px 0;} .dp-f b{white-space:nowrap;}</style>' + pages.join('');
     lastTitle = title || 'document';
+    var html = pages.join('');
+    if(c.__dpHtml === html && c.querySelector('style[data-dp]')) return;
+    c.__dpHtml = html;
+    c.innerHTML = '<style data-dp>.dp-page{padding-bottom:30mm !important;} .dp-t{width:100%;border-collapse:collapse;margin-top:18px;} .dp-t th,.dp-t td{border:1px solid var(--rx-navy,#1f3547);padding:8px 10px;font-size:0.95rem;} .dp-t th{background:#f4f6f5;font-weight:700;} .dp-t td.n,.dp-t th.n{text-align:center;width:36px;} .dp-t td.a,.dp-t th.a{text-align:right;width:120px;white-space:nowrap;} .dp-t td.d,.dp-t th.d{width:120px;white-space:nowrap;} .dp-t tr.tot td{font-weight:800;background:#f4f6f5;} .dp-fixed{padding-top:12mm !important;} .dp-fixed > div[style*="margin-top:26px"]{margin-top:12px !important;} .dp-fixed .rx-stamp img{width:140px !important;} .dp-fixed .dp-h{margin:14px 0 10px;} .dp-fixed .dp-t{margin-top:12px;} .dp-fixed .dp-t th,.dp-fixed .dp-t td{padding:6px 10px;} .dp-fixed.dp-dense .dp-t th,.dp-fixed.dp-dense .dp-t td{padding:3px 8px;font-size:0.85rem;} .dp-h{font-size:1.6rem;font-weight:800;color:#1f4e8c;text-align:center;text-decoration:underline;margin:22px 0 16px;} .dp-f{display:flex;justify-content:space-between;gap:16px;font-size:1rem;margin:6px 0;} .dp-f b{white-space:nowrap;}</style>' + html;
   }
   var lastTitle = 'document';
   // Some phones (links opened inside WhatsApp / Telegram / Gmail, or a Chrome "custom tab")
@@ -15287,7 +15307,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       statusEl.style.color = '#a33d3d';
       statusEl.textContent = 'Could not make the PDF: ' + (err.message || err);
     }finally{
-      c.setAttribute('style', keep); c.className = '';
+      c.setAttribute('style', keep); c.className = ''; c.__dpHtml = null;
     }
   }
 
@@ -15368,7 +15388,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
         return { d: new Date(ev.start_time), exam: ev.visit_type === 'checkup', amount: amount, note: note, on: true };
       });
       if(!visits.length){ $('diList').innerHTML = '<span style="color:#8a938e;">No past visits found for this name.</span>'; $('diFill').style.display = 'none'; return; }
-      renderList();
+      renderList(); preBuildFor(di)();
     }catch(e){
       $('diList').innerHTML = '<span style="color:#a33d3d;">Could not load: ' + esc(e.message || e) + '</span>';
     }
@@ -15428,6 +15448,20 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     }catch(err){ $('diStatus').style.color = '#a33d3d'; $('diStatus').textContent = 'Could not prepare the print: ' + (err.message || err); }
   }
   $('diPrint').addEventListener('click', function(){ printDetailed(false); });
+  function quietBuild(fn, statusId){
+    var st = $(statusId), keepT = st.textContent, keepC = st.style.color;
+    try{ fn(true); }catch(e){}
+    st.textContent = keepT; st.style.color = keepC;
+  }
+  var preT = null;
+  function preBuildFor(box){ return function(e){
+    if(e && e.target && e.target.closest && e.target.closest('#diPrint, #mrPrint, #diPdf, #mrPdf')) return;
+    clearTimeout(preT);
+    preT = setTimeout(function(){
+      if(box.style.display !== 'flex') return;
+      if(box === di) quietBuild(printDetailed, 'diStatus'); else quietBuild(printReport, 'mrStatus');
+    }, 250);
+  }; }
   $('diPdf').addEventListener('click', function(){ downloadPdf(function(){ return printDetailed(true); }, $('diStatus')); });
 
   function openDetailed(){
@@ -15439,6 +15473,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     visits = []; renderList();
     doctorList('diDoctor');
     if($('invoiceOverlay')) $('invoiceOverlay').style.display = 'none';
+    mr.style.display = 'none';
     di.style.display = 'flex';
     if($('diPatient').value) loadVisits();
   }
@@ -15491,6 +15526,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     printPages([pageHtml(inner, true)], name + ' - Medical report');
   }
   $('mrPrint').addEventListener('click', function(){ printReport(false); });
+  ['input', 'change', 'click'].forEach(function(t){ di.addEventListener(t, preBuildFor(di)); mr.addEventListener(t, preBuildFor(mr)); });
   $('mrPdf').addEventListener('click', function(){ downloadPdf(function(){ return printReport(true); }, $('mrStatus')); });
 
   function openReport(){
@@ -15499,7 +15535,9 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     $('mrDoctor').value = ownName();
     $('mrStatus').textContent = '';
     doctorList('mrDoctor');
+    di.style.display = 'none';
     mr.style.display = 'flex';
+    preBuildFor(mr)();
   }
   var rxBtn = $('openInvoiceBtn');
   if(rxBtn){
