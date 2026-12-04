@@ -15171,7 +15171,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   function overlay(id, title, body, foot){
     var o = document.createElement('div');
     o.id = id;
-    o.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:95;align-items:center;justify-content:center;padding:16px;padding-top:calc(16px + env(safe-area-inset-top));';
+    o.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:92;align-items:center;justify-content:center;padding:16px;padding-top:calc(16px + env(safe-area-inset-top));';
     o.innerHTML = '<div style="background:var(--panel);border-radius:var(--radius);max-width:560px;width:100%;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">'
       + '<div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);"><span style="font-weight:700;color:var(--maroon);">' + title + '</span><button type="button" data-close style="background:transparent;border:none;font-size:1.3rem;cursor:pointer;color:var(--maroon);">×</button></div>'
       + '<div style="padding:14px 16px;flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">' + body + '</div>'
@@ -15218,7 +15218,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   var di = overlay('detInvOverlay', 'Detailed invoice (session by session)',
     '<div style="' + LB + '">One row for every visit, with its date and amount, taken from the patient&#39;s visits on the calendar. Untick a row to leave it out.</div>'
     + '<label style="' + LB + '">Patient&#39;s name</label><input type="text" id="diPatient" style="' + IN + '">'
-    + '<div style="display:flex;gap:8px;"><div style="flex:1;"><label style="' + LB + '">Invoice date</label><input type="date" id="diDate" style="' + IN + '"></div>'
+    + '<div style="display:flex;gap:8px;"><div style="flex:1;"><label style="' + LB + '">Invoice date</label><input type="text" id="diDate" inputmode="none" style="' + IN + '"></div>'
     + '<div style="flex:1;"><label style="' + LB + '">Sessions per page</label><input type="number" id="diPer" min="1" max="20" value="12" style="' + IN + '"></div></div>'
     + '<label style="' + LB + '">Doctor&#39;s name (above the signature)</label><input type="text" id="diDoctor" style="' + IN + '">'
     + '<div style="display:flex;gap:8px;"><div style="flex:1;"><label style="' + LB + '">Session is written as</label><input type="text" id="diLabel" value="Physiotherapy Session" style="' + IN + '"></div>'
@@ -15369,7 +15369,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   var mr = overlay('medRepOverlay', 'Medical report (To whom it may concern)',
     '<label style="' + LB + '">Patient&#39;s name</label>'
     + '<div style="display:flex;gap:6px;"><select id="mrTitle" style="' + IN + 'width:auto;flex:none;"><option>Mr.</option><option>Mrs.</option><option>Ms.</option></select><input type="text" id="mrPatient" style="' + IN + 'flex:1;"></div>'
-    + '<div style="display:flex;gap:8px;"><div style="flex:1;"><label style="' + LB + '">Report date</label><input type="date" id="mrDate" style="' + IN + '"></div>'
+    + '<div style="display:flex;gap:8px;"><div style="flex:1;"><label style="' + LB + '">Report date</label><input type="text" id="mrDate" inputmode="none" style="' + IN + '"></div>'
     + '<div style="flex:1;"><label style="' + LB + '">Sessions needed</label><input type="number" id="mrSessions" min="1" placeholder="e.g. 12" style="' + IN + '"></div></div>'
     + '<label style="' + LB + '">Referred because of (diagnosis / complaint)</label><input type="text" id="mrDx" placeholder="e.g. LT Supraspinatus Tendinitis" style="' + IN + '">'
     + '<label style="' + LB + '">The sessions include</label>'
@@ -15421,6 +15421,21 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     mb.addEventListener('click', openReport);
     rxBtn.after(mb);
   }
+  makeDateInputCustom('diDate');
+  makeDateInputCustom('mrDate');
+  // Any native date field left in the app (or added later) opens the app's own picker instead of the phone's old one.
+  function fixNativeDates(){
+    document.querySelectorAll('input[type="date"]').forEach(function(inp){
+      inp.type = 'text'; inp.inputMode = 'none'; inp.placeholder = inp.placeholder || 'YYYY-MM-DD';
+      makeDateInputCustom(inp);
+    });
+  }
+  fixNativeDates();
+  var dateFixQueued = false;
+  new MutationObserver(function(){
+    if(dateFixQueued) return; dateFixQueued = true;
+    requestAnimationFrame(function(){ dateFixQueued = false; fixNativeDates(); });
+  }).observe(document.body, { childList: true, subtree: true });
   window.openDetailedInvoice = openDetailed;
   window.openMedicalReport = openReport;
 })();

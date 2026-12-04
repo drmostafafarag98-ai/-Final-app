@@ -82,6 +82,11 @@ Steps:
    Also: pg_cron `support-daily-reminder` sends a Telegram nudge at 21:00 Cairo if reports wait.
    When the owner writes "شوف الشكاوى", follow `support/TRIAGE.md` in that session.
 
+## UI rules
+- Date fields: never `<input type="date">` (the phone shows its old native picker). Use a text input with
+  `inputmode="none"` and call `makeDateInputCustom(id)` so it opens the app's own calendar picker.
+  (A safety net in `#docsPlus` also converts any `type="date"` it finds, including ones added later.)
+
 ## Checks before merging
 - Extract the inline `<script>` blocks from `index.html` and run `node --check` on each.
 - `node --check server.js` if the backend changed.
