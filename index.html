@@ -15340,8 +15340,15 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     if(count > 1){
       pages[count - 1] = pages[count - 1].replace('</table>', '<tr class="tot"><td colspan="3" style="text-align:center;">Grand Total (' + on.length + ' visits)</td><td class="a">' + fmt(grand) + ' EGP</td></tr></table>');
     }
-    di.style.display = 'none';
-    printPages(pages.map(function(p, i){ return pageHtml(p, i === pages.length - 1, per > 13 ? 'dense' : true); }), name + ' - Detailed invoice');
+    // Keep this window open so something is always visible; the print screen opens on top of it.
+    $('diStatus').style.color = '#8a938e';
+    $('diStatus').textContent = 'Opening the print screen… if nothing opens in 5 seconds, press Print again.';
+    var clearMsg = function(){ $('diStatus').textContent = ''; window.removeEventListener('afterprint', clearMsg); };
+    window.addEventListener('afterprint', clearMsg);
+    setTimeout(function(){ if($('diStatus').textContent.indexOf('Opening') === 0) $('diStatus').textContent = 'The print screen did not open. Close the app completely, open it again and press Print once more (or open app.musaedapp.com in Chrome).'; }, 6000);
+    try{
+      printPages(pages.map(function(p, i){ return pageHtml(p, i === pages.length - 1, per > 13 ? 'dense' : true); }), name + ' - Detailed invoice');
+    }catch(err){ $('diStatus').style.color = '#a33d3d'; $('diStatus').textContent = 'Could not prepare the print: ' + (err.message || err); }
   }
   $('diPrint').addEventListener('click', printDetailed);
 
