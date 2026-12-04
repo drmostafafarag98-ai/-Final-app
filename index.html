@@ -15207,12 +15207,65 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       + '<div style="border-bottom:1px solid #333;height:1.6em;"></div><div style="font-size:0.85rem;color:#555;margin-top:4px;">Signature</div></div></div>';
   }
   function printPages(pages, title){
+    fillPages(pages, title);
+    printWhenReady(title);
+    $('printableNote').className = '';
+  }
+  function fillPages(pages, title){
     var c = $('printableNote');
     c.className = 'rx-mode';
     c.style.setProperty('--rx-red', isEmpowerBrand() ? '#b23b3b' : '#1f4e8c');
     c.innerHTML = '<style>.dp-page{padding-bottom:30mm !important;} .dp-t{width:100%;border-collapse:collapse;margin-top:18px;} .dp-t th,.dp-t td{border:1px solid var(--rx-navy,#1f3547);padding:8px 10px;font-size:0.95rem;} .dp-t th{background:#f4f6f5;font-weight:700;} .dp-t td.n,.dp-t th.n{text-align:center;width:36px;} .dp-t td.a,.dp-t th.a{text-align:right;width:120px;white-space:nowrap;} .dp-t td.d,.dp-t th.d{width:120px;white-space:nowrap;} .dp-t tr.tot td{font-weight:800;background:#f4f6f5;} .dp-fixed{padding-top:12mm !important;} .dp-fixed > div[style*="margin-top:26px"]{margin-top:12px !important;} .dp-fixed .rx-stamp img{width:140px !important;} .dp-fixed .dp-h{margin:14px 0 10px;} .dp-fixed .dp-t{margin-top:12px;} .dp-fixed .dp-t th,.dp-fixed .dp-t td{padding:6px 10px;} .dp-fixed.dp-dense .dp-t th,.dp-fixed.dp-dense .dp-t td{padding:3px 8px;font-size:0.85rem;} .dp-h{font-size:1.6rem;font-weight:800;color:#1f4e8c;text-align:center;text-decoration:underline;margin:22px 0 16px;} .dp-f{display:flex;justify-content:space-between;gap:16px;font-size:1rem;margin:6px 0;} .dp-f b{white-space:nowrap;}</style>' + pages.join('');
-    printWhenReady(title);
-    c.className = '';
+    lastTitle = title || 'document';
+  }
+  var lastTitle = 'document';
+  // Some phones (links opened inside WhatsApp / Telegram / Gmail, or a Chrome "custom tab")
+  // never open the print screen. This builds the PDF file directly instead.
+  function loadScript(src){
+    return new Promise(function(res, rej){
+      if(document.querySelector('script[src="' + src + '"]')) return res();
+      var t = document.createElement('script'); t.src = src; t.onload = res; t.onerror = function(){ rej(new Error('Could not load ' + src)); };
+      document.head.appendChild(t);
+    });
+  }
+  async function downloadPdf(build, statusEl){
+    var c = $('printableNote'), keep = c.getAttribute('style') || '';
+    statusEl.style.color = '#8a938e';
+    statusEl.textContent = 'Making the PDF… (a few seconds)';
+    try{
+      if(!build()) { return; }
+      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+      c.className = 'rx-mode';
+      c.style.cssText = keep + ';display:block;position:fixed;left:-30000px;top:0;width:210mm;background:#fff;color:#000;';
+      var imgs = Array.prototype.slice.call(c.querySelectorAll('img'));
+      await Promise.all(imgs.map(function(im){ return (im.complete && im.naturalWidth) ? null : (im.decode ? im.decode().catch(function(){}) : null); }));
+      var pages = Array.prototype.slice.call(c.querySelectorAll('.rx-page'));
+      var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+      for(var i = 0; i < pages.length; i++){
+        pages[i].style.border = 'none';
+        var canvas = await window.html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true, windowWidth: pages[i].scrollWidth });
+        var h = Math.min(297, canvas.height * 210 / canvas.width);
+        if(i) pdf.addPage();
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, h);
+      }
+      var fname = String(lastTitle).replace(/[\\/:*?"<>|]/g, '').trim() + '.pdf';
+      var blob = pdf.output('blob');
+      var file = null;
+      try{ file = new File([blob], fname, { type: 'application/pdf' }); }catch(e){}
+      if(file && navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)){
+        try{ await navigator.share({ files: [file], title: fname }); statusEl.textContent = ''; return; }catch(e){ if(e && e.name === 'AbortError'){ statusEl.textContent = ''; return; } }
+      }
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+      statusEl.textContent = 'Done: the PDF is in your Downloads.';
+    }catch(err){
+      statusEl.style.color = '#a33d3d';
+      statusEl.textContent = 'Could not make the PDF: ' + (err.message || err);
+    }finally{
+      c.setAttribute('style', keep); c.className = '';
+    }
   }
 
   /* ---------------- Detailed invoice ---------------- */
@@ -15232,7 +15285,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     + '<div style="display:flex;gap:6px;margin-bottom:6px;"><input type="number" id="diEach" placeholder="Price per session" style="' + IN + 'flex:1;"><button type="button" class="ghost" id="diEachBtn" style="white-space:nowrap;">Same for all</button></div>'
     + '<div style="display:flex;gap:6px;"><input type="number" id="diPage" placeholder="Package price per page" style="' + IN + 'flex:1;"><button type="button" class="ghost" id="diPageBtn" style="white-space:nowrap;">Split on page</button></div></div>'
     + '<div id="diStatus" style="font-size:0.8rem;color:#a33d3d;"></div>',
-    '<button type="button" class="primary" id="diPrint">Print / Save as PDF</button>');
+    '<button type="button" class="primary" id="diPrint">Print / Save as PDF</button><button type="button" class="ghost" id="diPdf">Download PDF</button>');
 
   function rowsChecked(){ return visits.filter(function(v){ return v.on; }); }
   function renderList(){
@@ -15312,7 +15365,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     renderList();
   });
 
-  function printDetailed(){
+  function printDetailed(buildOnly){
     var name = $('diPatient').value.trim(), on = rowsChecked();
     $('diStatus').textContent = '';
     if(!name){ $('diStatus').textContent = 'Write the patient name first.'; return; }
@@ -15340,17 +15393,19 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     if(count > 1){
       pages[count - 1] = pages[count - 1].replace('</table>', '<tr class="tot"><td colspan="3" style="text-align:center;">Grand Total (' + on.length + ' visits)</td><td class="a">' + fmt(grand) + ' EGP</td></tr></table>');
     }
+    if(buildOnly){ fillPages(pages.map(function(p, i){ return pageHtml(p, i === pages.length - 1, per > 13 ? 'dense' : true); }), name + ' - Detailed invoice'); return true; }
     // Keep this window open so something is always visible; the print screen opens on top of it.
     $('diStatus').style.color = '#8a938e';
     $('diStatus').textContent = 'Opening the print screen… if nothing opens in 5 seconds, press Print again.';
     var clearMsg = function(){ $('diStatus').textContent = ''; window.removeEventListener('afterprint', clearMsg); };
     window.addEventListener('afterprint', clearMsg);
-    setTimeout(function(){ if($('diStatus').textContent.indexOf('Opening') === 0) $('diStatus').textContent = 'The print screen did not open. Close the app completely, open it again and press Print once more (or open app.musaedapp.com in Chrome).'; }, 6000);
+    setTimeout(function(){ if($('diStatus').textContent.indexOf('Opening') === 0) $('diStatus').textContent = 'The print screen did not open on this phone. Press "Download PDF" instead.'; }, 6000);
     try{
       printPages(pages.map(function(p, i){ return pageHtml(p, i === pages.length - 1, per > 13 ? 'dense' : true); }), name + ' - Detailed invoice');
     }catch(err){ $('diStatus').style.color = '#a33d3d'; $('diStatus').textContent = 'Could not prepare the print: ' + (err.message || err); }
   }
-  $('diPrint').addEventListener('click', printDetailed);
+  $('diPrint').addEventListener('click', function(){ printDetailed(false); });
+  $('diPdf').addEventListener('click', function(){ downloadPdf(function(){ return printDetailed(true); }, $('diStatus')); });
 
   function openDetailed(){
     var src = $('invoicePatientInput') && $('invoicePatientInput').value.trim();
@@ -15387,9 +15442,9 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     + '<label style="' + LB + '">Extra notes (optional)</label><textarea id="mrNotes" rows="3" placeholder="e.g. The patient is advised to avoid lifting heavy objects." style="' + IN + 'font-family:inherit;resize:vertical;"></textarea>'
     + '<label style="' + LB + '">Doctor&#39;s name</label><input type="text" id="mrDoctor" style="' + IN + '">'
     + '<div id="mrStatus" style="font-size:0.8rem;color:#a33d3d;"></div>',
-    '<button type="button" class="primary" id="mrPrint">Print / Save as PDF</button>');
+    '<button type="button" class="primary" id="mrPrint">Print / Save as PDF</button><button type="button" class="ghost" id="mrPdf">Download PDF</button>');
 
-  function printReport(){
+  function printReport(buildOnly){
     var name = $('mrPatient').value.trim(), dx = $('mrDx').value.trim(), title = $('mrTitle').value;
     var sess = $('mrSessions').value.trim(), doctor = $('mrDoctor').value.trim(), notes = $('mrNotes').value.trim();
     var list = Array.prototype.slice.call(document.querySelectorAll('#mrTreats input:checked')).map(function(x){ return x.value; })
@@ -15409,10 +15464,11 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       + (notes ? '<div style="margin-top:10px;white-space:pre-wrap;">' + esc(notes) + '</div>' : '')
       + '<div style="margin-top:22px;">For more information, please contact us.</div></div>'
       + signBlock(drLine);
-    mr.style.display = 'none';
+    if(buildOnly){ fillPages([pageHtml(inner, true)], name + ' - Medical report'); return true; }
     printPages([pageHtml(inner, true)], name + ' - Medical report');
   }
-  $('mrPrint').addEventListener('click', printReport);
+  $('mrPrint').addEventListener('click', function(){ printReport(false); });
+  $('mrPdf').addEventListener('click', function(){ downloadPdf(function(){ return printReport(true); }, $('mrStatus')); });
 
   function openReport(){
     $('mrPatient').value = ($('patientName') && $('patientName').value) || '';
