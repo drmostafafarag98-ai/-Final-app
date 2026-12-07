@@ -15941,6 +15941,15 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     var big = Math.max(Math.abs(dC), Math.abs(dI));
     return big >= 20 && dC * dI < 0 && Math.abs(dC + dI) <= Math.max(20, big * 0.15);
   }
+  // Total rest: the cash that should stay in the drawer after the day's cash expenses
+  function restBox(appCash, expCash, counted){
+    var e = Number(expCash) || 0, rest = Math.round((Number(appCash) || 0) - e), d = Math.round(Number(counted) - rest);
+    return '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);">'
+      + '<div>Cash expenses paid from the drawer: <b>' + fmt(e) + '</b></div>'
+      + '<div style="font-size:0.95rem;margin-top:3px;">Total rest (cash after expenses): <b>' + fmt(rest) + '</b></div>'
+      + '<div style="margin-top:3px;">Drawer counted vs total rest: <b style="color:' + col(d) + ';">' + sgn(d) + '</b>' + (d === 0 ? ' ✓' : '') + '</div>'
+      + '</div>';
+  }
   function renderResult(c){
     var box = el('dcResult'); if(!c){ box.innerHTML = ''; return; }
     var dC = Number(c.counted_cash) - Number(c.expected_cash);
@@ -15951,6 +15960,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       + (hasI ? '<div style="margin-top:3px;">InstaPay — app: <b>' + fmt(c.expected_instapay) + '</b> · counted: <b>' + fmt(c.counted_instapay) + '</b> · difference: <b style="color:' + col(dI) + ';">' + sgn(dI) + '</b></div>' : '')
       + (mixup(c) ? '<div style="margin-top:6px;color:#8a5a1a;">⚠️ The cash and InstaPay differences cancel each other — a patient may have been recorded under the wrong payment method.</div>' : '')
       + (Math.abs(dC) >= 1 && !mixup(c) ? '<div style="margin-top:6px;color:#8a938e;font-size:0.76rem;">A difference can simply be expenses paid from the drawer.</div>' : '')
+      + restBox(c.expected_cash, c.expenses_cash, c.counted_cash)
       + '</div>';
   }
   async function loadDay(){
@@ -15990,29 +16000,30 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       var r = await fetch(BACKEND_URL + '/api/daily-close/month?month=' + ym, { headers: authHeader() });
       var j = await r.json().catch(function(){ return {}; });
       if(!r.ok) throw new Error(j.error || ('Server error ' + r.status));
-      var today = todayYmd(), sumC = 0, sumI = 0, expC = 0, expI = 0, fixed = 0, notClosed = 0, closedN = 0, unexpl = 0;
+      var today = todayYmd(), sumC = 0, sumI = 0, expC = 0, expI = 0, fixed = 0, notClosed = 0, closedN = 0, unexpl = 0, restSum = 0;
       var rows = j.days.map(function(d){
         var a = d.app, c = d.closing;
         fixed += a.fixedExp || 0;
         var active = (a.cash + a.instapay) > 0;
         if(!c){
-          if(d.date <= today && active){ notClosed++; return '<tr class="dc-row" data-date="' + d.date + '" style="cursor:pointer;"><td>' + d.date.slice(8) + '</td><td>' + fmt(a.cash) + '</td><td colspan="3" style="color:#a33d3d;">Not closed</td><td>' + fmt(a.instapay) + '</td><td colspan="2"></td><td>' + fmt(a.expCash + a.expInsta) + '</td><td></td></tr>'; }
-          return '<tr style="color:#b5bdb9;"><td>' + d.date.slice(8) + '</td><td colspan="9">' + (d.date > today ? '' : 'no activity') + '</td></tr>';
+          if(d.date <= today && active){ notClosed++; return '<tr class="dc-row" data-date="' + d.date + '" style="cursor:pointer;"><td>' + d.date.slice(8) + '</td><td>' + fmt(a.cash) + '</td><td colspan="4" style="color:#a33d3d;">Not closed</td><td>' + fmt(a.instapay) + '</td><td colspan="2"></td><td>' + fmt(a.expCash + a.expInsta) + '</td><td></td></tr>'; }
+          return '<tr style="color:#b5bdb9;"><td>' + d.date.slice(8) + '</td><td colspan="10">' + (d.date > today ? '' : 'no activity') + '</td></tr>';
         }
         closedN++;
         var dC = Number(c.counted_cash) - a.cash, hasI = c.counted_instapay != null, dI = hasI ? Number(c.counted_instapay) - a.instapay : 0;
         sumC += dC; sumI += dI; expC += a.expCash; expI += a.expInsta;
-        var left = dC + a.expCash; unexpl += left;
+        var left = dC + a.expCash; unexpl += left; restSum += a.cash - a.expCash;
         var flags = [];
         if(mixup({ counted_cash: c.counted_cash, counted_instapay: c.counted_instapay, expected_cash: a.cash, expected_instapay: a.instapay })) flags.push('⚠️ mix-up?');
         if(Math.round(Number(c.expected_cash)) !== Math.round(a.cash) || Math.round(Number(c.expected_instapay)) !== Math.round(a.instapay)) flags.push('changed after close');
-        return '<tr class="dc-row" data-date="' + d.date + '" style="cursor:pointer;"><td>' + d.date.slice(8) + '</td><td>' + fmt(a.cash) + '</td><td>' + fmt(c.counted_cash) + '</td><td style="color:' + col(dC) + ';font-weight:700;">' + sgn(dC) + '</td><td>' + fmt(a.expCash) + '</td><td>' + fmt(a.instapay) + '</td><td>' + (hasI ? fmt(c.counted_instapay) : '—') + '</td><td style="color:' + col(dI) + ';">' + (hasI ? sgn(dI) : '—') + '</td><td>' + fmt(a.expInsta) + '</td><td style="font-size:0.72rem;color:#8a5a1a;">' + flags.join(' · ') + '</td></tr>';
+        return '<tr class="dc-row" data-date="' + d.date + '" style="cursor:pointer;"><td>' + d.date.slice(8) + '</td><td>' + fmt(a.cash) + '</td><td>' + fmt(c.counted_cash) + '</td><td style="color:' + col(dC) + ';font-weight:700;">' + sgn(dC) + '</td><td>' + fmt(a.expCash) + '</td><td style="font-weight:700;">' + fmt(a.cash - a.expCash) + '</td><td>' + fmt(a.instapay) + '</td><td>' + (hasI ? fmt(c.counted_instapay) : '—') + '</td><td style="color:' + col(dI) + ';">' + (hasI ? sgn(dI) : '—') + '</td><td>' + fmt(a.expInsta) + '</td><td style="font-size:0.72rem;color:#8a5a1a;">' + flags.join(' · ') + '</td></tr>';
       }).join('');
       out.innerHTML = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.76rem;white-space:nowrap;">'
-        + '<thead><tr style="text-align:left;color:#5b6863;border-bottom:1px solid var(--line);"><th>Day</th><th>App cash</th><th>Counted</th><th>Diff</th><th>Cash exp.</th><th>App InstaPay</th><th>Counted</th><th>Diff</th><th>InstaPay exp.</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+        + '<thead><tr style="text-align:left;color:#5b6863;border-bottom:1px solid var(--line);"><th>Day</th><th>App cash</th><th>Counted</th><th>Diff</th><th>Cash exp.</th><th>Total rest</th><th>App InstaPay</th><th>Counted</th><th>Diff</th><th>InstaPay exp.</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
         + '<div style="margin-top:10px;font-size:0.8rem;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;line-height:1.7;">'
         + '<div>Days closed: <b>' + closedN + '</b>' + (notClosed ? ' · <span style="color:#a33d3d;">not closed: <b>' + notClosed + '</b></span>' : '') + '</div>'
         + '<div>Total cash difference: <b style="color:' + col(sumC) + ';">' + sgn(sumC) + '</b> · Cash expenses recorded in the app (daily, without fixed costs): <b>' + fmt(expC) + '</b></div>'
+        + '<div>Total rest on closed days (cash after expenses): <b>' + fmt(restSum) + '</b></div>'
         + '<div>Cash difference left <b>after</b> those expenses: <b style="color:' + col(unexpl) + ';">' + sgn(unexpl) + '</b> <span style="color:#8a938e;">(0 = every missing pound is an expense you recorded)</span></div>'
         + '<div>Total InstaPay difference: <b style="color:' + col(sumI) + ';">' + sgn(sumI) + '</b></div>'
         + (fixed ? '<div style="color:#8a938e;">Fixed costs (added on the last day, not part of the daily comparison): ' + fmt(fixed) + '</div>' : '')
