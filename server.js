@@ -989,14 +989,23 @@ app.post('/api/daily-close', requireOwnerOrSecretary, async (req, res) => {
     const insta = b.countedInstapay === '' || b.countedInstapay == null ? null : parseFloat(b.countedInstapay);
     if (!isFinite(cash) || cash < 0 || cash > 10000000) return res.status(400).json({ error: 'Enter the cash you counted.' });
     if (insta != null && (!isFinite(insta) || insta < 0 || insta > 10000000)) return res.status(400).json({ error: 'InstaPay total is not valid.' });
+    const rest = b.totalRest === '' || b.totalRest == null ? null : parseFloat(b.totalRest);
+    if (rest != null && (!isFinite(rest) || rest < 0 || rest > 10000000)) return res.status(400).json({ error: 'Total rest is not valid.' });
     const existing = await dcFetchAll(`daily_closings?select=id&close_date=eq.${date}`);
     if (existing.length && !isOwner) return res.status(409).json({ error: 'This day is already closed. Ask the owner to change it.' });
     const t = (await dcDayTotals(date, date, false))[date] || { cash: 0, instapay: 0, expCash: 0, expInsta: 0 };
     const row = { close_date: date, counted_cash: cash, counted_instapay: insta, expected_cash: t.cash, expected_instapay: t.instapay, expenses_cash: t.expCash, expenses_instapay: t.expInsta, note: clinicText(b.note, 300).trim() || null, closed_by: req.doctor.name || req.doctor.email, closed_at: new Date().toISOString() };
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/daily_closings?on_conflict=close_date`, { method: 'POST', headers: { ...dcHeaders(), 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(row) });
-    const j = await r.json().catch(() => ({}));
+    if (rest != null) row.total_rest = rest;
+    const up = (body) => fetch(`${SUPABASE_URL}/rest/v1/daily_closings?on_conflict=close_date`, { method: 'POST', headers: { ...dcHeaders(), 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(body) });
+    let r = await up(row), j = await r.json().catch(() => ({}));
+    let restNotSaved = false;
+    // Clinic without the total_rest column yet (sql/daily_closings_total_rest.sql): still close the day, just without it.
+    if (!r.ok && 'total_rest' in row && /total_rest/.test(JSON.stringify(j))) {
+      delete row.total_rest; restNotSaved = true;
+      r = await up(row); j = await r.json().catch(() => ({}));
+    }
     if (!r.ok) { const e = new Error(JSON.stringify(j)); e.status = r.status; throw e; }
-    res.json({ ok: true, closing: Array.isArray(j) ? j[0] : j });
+    res.json({ ok: true, closing: Array.isArray(j) ? j[0] : j, restNotSaved });
   } catch (err) { dcNote503(err, res); }
 });
 

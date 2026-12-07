@@ -9,9 +9,13 @@ create table if not exists public.daily_closings (
   expected_instapay numeric not null default 0,
   expenses_cash numeric not null default 0,
   expenses_instapay numeric not null default 0,
+  total_rest numeric,
   note text,
   closed_by text,
   closed_at timestamptz not null default now()
 );
 alter table public.daily_closings enable row level security;
 grant all on public.daily_closings to service_role;
+
+-- Already have the table? Add the Total rest column (safe, adds an empty column only):
+alter table public.daily_closings add column if not exists total_rest numeric;
