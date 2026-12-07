@@ -1715,7 +1715,7 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
           <input type="date" id="dcDate" style="padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
           <input type="number" id="dcCash" inputmode="decimal" placeholder="Cash counted (EGP)" style="flex:1;min-width:150px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
           <input type="number" id="dcInsta" inputmode="decimal" placeholder="InstaPay total (optional)" style="flex:1;min-width:150px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
-          <input type="number" id="dcRest" inputmode="decimal" placeholder="Total rest after expenses (EGP)" style="flex:1;min-width:150px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
+          <input type="number" id="dcRest" inputmode="decimal" placeholder="Total rest: cash left in the drawer (EGP)" style="flex:1;min-width:150px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
           <input type="text" id="dcNote" placeholder="Note (optional)" style="flex:1;min-width:180px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
@@ -15947,7 +15947,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     var has = c.total_rest != null;
     return '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);">'
       + '<div>Cash expenses recorded today: <b>' + fmt(c.expenses_cash) + '</b></div>'
-      + '<div style="font-size:0.95rem;margin-top:3px;">Total rest: <b>' + (has ? fmt(c.total_rest) : '—') + '</b></div>'
+      + '<div style="font-size:0.95rem;margin-top:3px;">Total rest (cash left in the drawer): <b>' + (has ? fmt(c.total_rest) : '—') + '</b></div>'
       + '</div>';
   }
   function renderResult(c){
@@ -15982,9 +15982,9 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     var cash = el('dcCash').value;
     if(cash === ''){ el('dcStatus').style.color = 'var(--danger)'; el('dcStatus').textContent = 'Enter the cash you counted first.'; return; }
     var rest = el('dcRest').value;
-    if(rest === ''){ el('dcStatus').style.color = 'var(--danger)'; el('dcStatus').textContent = 'Enter the Total rest (what is left after expenses).'; return; }
+    if(rest === ''){ el('dcStatus').style.color = 'var(--danger)'; el('dcStatus').textContent = 'Enter the Total rest: the cash left in the drawer after cash expenses.'; return; }
     var d = el('dcDate').value || todayYmd();
-    if(!confirm('Close ' + d + ' with cash counted = ' + fmt(cash) + ' EGP and total rest = ' + fmt(rest) + ' EGP?')) return;
+    if(!confirm('Close ' + d + ' with cash counted = ' + fmt(cash) + ' EGP and cash left (total rest) = ' + fmt(rest) + ' EGP?')) return;
     el('dcStatus').style.color = '#8a938e'; el('dcStatus').textContent = 'Saving…'; el('dcSaveBtn').disabled = true;
     try{
       var r = await fetch(BACKEND_URL + '/api/daily-close', { method:'POST', headers: Object.assign({'Content-Type':'application/json'}, authHeader()), body: JSON.stringify({ date: d, countedCash: cash, countedInstapay: el('dcInsta').value, totalRest: el('dcRest').value, note: el('dcNote').value }) });
@@ -16021,11 +16021,11 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
         return '<tr class="dc-row" data-date="' + d.date + '" style="cursor:pointer;"><td>' + d.date.slice(8) + '</td><td>' + fmt(a.cash) + '</td><td>' + fmt(c.counted_cash) + '</td><td style="color:' + col(dC) + ';font-weight:700;">' + sgn(dC) + '</td><td>' + fmt(a.expCash) + '</td><td style="font-weight:700;">' + (c.total_rest != null ? fmt(c.total_rest) : '—') + '</td><td>' + fmt(a.instapay) + '</td><td>' + (hasI ? fmt(c.counted_instapay) : '—') + '</td><td style="color:' + col(dI) + ';">' + (hasI ? sgn(dI) : '—') + '</td><td>' + fmt(a.expInsta) + '</td><td style="font-size:0.72rem;color:#8a5a1a;">' + flags.join(' · ') + '</td></tr>';
       }).join('');
       out.innerHTML = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.76rem;white-space:nowrap;">'
-        + '<thead><tr style="text-align:left;color:#5b6863;border-bottom:1px solid var(--line);"><th>Day</th><th>App cash</th><th>Counted</th><th>Diff</th><th>Cash exp.</th><th>Total rest</th><th>App InstaPay</th><th>Counted</th><th>Diff</th><th>InstaPay exp.</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+        + '<thead><tr style="text-align:left;color:#5b6863;border-bottom:1px solid var(--line);"><th>Day</th><th>App cash</th><th>Counted</th><th>Diff</th><th>Cash exp.</th><th>Total rest (cash)</th><th>App InstaPay</th><th>Counted</th><th>Diff</th><th>InstaPay exp.</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
         + '<div style="margin-top:10px;font-size:0.8rem;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;line-height:1.7;">'
         + '<div>Days closed: <b>' + closedN + '</b>' + (notClosed ? ' · <span style="color:#a33d3d;">not closed: <b>' + notClosed + '</b></span>' : '') + '</div>'
         + '<div>Total cash difference: <b style="color:' + col(sumC) + ';">' + sgn(sumC) + '</b> · Cash expenses recorded in the app (daily, without fixed costs): <b>' + fmt(expC) + '</b></div>'
-        + '<div>Total rest (sum of what was entered): <b>' + fmt(restSum) + '</b></div>'
+        + '<div>Total rest, cash left in the drawer (sum of what was entered): <b>' + fmt(restSum) + '</b></div>'
         + '<div>Cash difference left <b>after</b> those expenses: <b style="color:' + col(unexpl) + ';">' + sgn(unexpl) + '</b> <span style="color:#8a938e;">(0 = every missing pound is an expense you recorded)</span></div>'
         + '<div>Total InstaPay difference: <b style="color:' + col(sumI) + ';">' + sgn(sumI) + '</b></div>'
         + (fixed ? '<div style="color:#8a938e;">Fixed costs (added on the last day, not part of the daily comparison): ' + fmt(fixed) + '</div>' : '')
