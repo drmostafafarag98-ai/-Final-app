@@ -989,8 +989,9 @@ app.post('/api/daily-close', requireOwnerOrSecretary, async (req, res) => {
     const insta = b.countedInstapay === '' || b.countedInstapay == null ? null : parseFloat(b.countedInstapay);
     if (!isFinite(cash) || cash < 0 || cash > 10000000) return res.status(400).json({ error: 'Enter the cash you counted.' });
     if (insta != null && (!isFinite(insta) || insta < 0 || insta > 10000000)) return res.status(400).json({ error: 'InstaPay total is not valid.' });
+    // Total rest can be negative: a day with more cash expenses than cash in.
     const rest = b.totalRest === '' || b.totalRest == null ? null : parseFloat(b.totalRest);
-    if (rest != null && (!isFinite(rest) || rest < 0 || rest > 10000000)) return res.status(400).json({ error: 'Total rest is not valid.' });
+    if (rest != null && (!isFinite(rest) || rest < -10000000 || rest > 10000000)) return res.status(400).json({ error: 'Total rest is not valid.' });
     const existing = await dcFetchAll(`daily_closings?select=id&close_date=eq.${date}`);
     if (existing.length && !isOwner) return res.status(409).json({ error: 'This day is already closed. Ask the owner to change it.' });
     const t = (await dcDayTotals(date, date, false))[date] || { cash: 0, instapay: 0, expCash: 0, expInsta: 0 };
