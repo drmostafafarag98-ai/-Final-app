@@ -16061,5 +16061,83 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   el('mtTabClose').addEventListener('click', function(){ setup(); loadDay(); });
 })();
 </script>
+<script id="drawerReminder">
+// Reminder: a closed day whose drawer went down (cash counted - total rest) by more than the cash expenses recorded
+// for that day. Stays on screen for the owner / finance users until expenses that cover the gap are recorded.
+(function(){
+  function ar(){ try{ return typeof appLang !== 'undefined' && appLang === 'ar'; }catch(e){ return false; } }
+  function T(en, a){ return ar() ? a : en; }
+  function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  var fmt = function(n){ return Math.round(Number(n) || 0).toLocaleString('en-US'); };
+  var hiddenUntilReload = false, busy = false;
+  function allowed(){ try{ return !!(signedInDoctor && (signedInDoctor.role === 'owner' || signedInDoctor.can_view_dashboard)); }catch(e){ return false; } }
+  function ym(d){ return d.slice(0, 7); }
+  function box(){
+    var b = document.getElementById('drawerRem');
+    if(!b){
+      b = document.createElement('div'); b.id = 'drawerRem';
+      b.style.cssText = 'display:none;position:fixed;left:12px;right:12px;top:12px;z-index:8999;max-width:560px;margin:0 auto;background:#fff7e6;border:1px solid #e8c77a;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.16);padding:12px 14px;font-size:.88rem;line-height:1.5;color:#1c2a28;max-height:60vh;overflow:auto;';
+      document.body.appendChild(b);
+    }
+    return b;
+  }
+  async function check(){
+    if(busy || hiddenUntilReload || !allowed() || typeof BACKEND_URL === 'undefined') return;
+    busy = true;
+    try{
+      var today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+      var months = [ym(today)];
+      if(Number(today.slice(8)) <= 10){ var d = new Date(today + 'T12:00:00Z'); d.setUTCDate(0); months.unshift(d.toISOString().slice(0, 7)); }
+      var list = [];
+      for(var i = 0; i < months.length; i++){
+        var r = await fetch(BACKEND_URL + '/api/daily-close/month?month=' + months[i], { headers: authHeader() });
+        if(!r.ok) continue;
+        var j = await r.json().catch(function(){ return null; }); if(!j || !j.days) continue;
+        j.days.forEach(function(day){
+          var c = day.closing; if(!c || c.total_rest == null) return;
+          var spent = Number(c.counted_cash) - Number(c.total_rest), missing = Math.round(spent - (day.app.expCash || 0));
+          if(missing >= 1) list.push({ date: day.date, spent: Math.round(spent), rec: Math.round(day.app.expCash || 0), missing: missing });
+        });
+      }
+      render(list);
+    }catch(e){ /* quiet: it tries again later */ }
+    busy = false;
+  }
+  function render(list){
+    var b = box();
+    if(!list.length){ b.style.display = 'none'; b.innerHTML = ''; return; }
+    var h = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;"><b>' + T('Drawer money not recorded as expenses', 'فلوس طلعت من الدرج ومش متسجلة مصاريف') + '</b>'
+      + '<button type="button" id="drawerRemLater" style="background:none;border:0;color:#8a938e;font-size:.8rem;cursor:pointer;">' + T('Later', 'بعدين') + '</button></div>';
+    list.forEach(function(x, k){
+      h += '<div style="border-top:1px solid #f0dcae;padding:8px 0;">'
+        + '<div><b>' + esc(x.date) + '</b> · ' + T('left the drawer: ', 'طلع من الدرج: ') + '<b>' + fmt(x.spent) + '</b> · ' + T('recorded: ', 'متسجل: ') + fmt(x.rec) + ' · <span style="color:#a33d3d;">' + T('missing: ', 'ناقص: ') + '<b>' + fmt(x.missing) + '</b></span></div>'
+        + '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><input type="text" id="drawerRemDesc' + k + '" placeholder="' + esc(T('What was it for?', 'اتصرفوا في إيه؟')) + '" style="flex:1;min-width:140px;padding:7px 10px;border:1px solid #e3d3a8;border-radius:10px;font-size:.85rem;">'
+        + '<button type="button" class="drawerRemAdd" data-k="' + k + '" style="background:#1f5c56;color:#fff;border:0;border-radius:10px;padding:7px 12px;font-size:.82rem;font-weight:700;cursor:pointer;">' + T('Record ', 'سجّل ') + fmt(x.missing) + T(' cash expense', ' مصروف كاش') + '</button></div>'
+        + '<div id="drawerRemSt' + k + '" style="font-size:.76rem;color:#a33d3d;"></div></div>';
+    });
+    b.innerHTML = h; b.style.display = 'block';
+    document.getElementById('drawerRemLater').onclick = function(){ hiddenUntilReload = true; b.style.display = 'none'; };
+    b.querySelectorAll('.drawerRemAdd').forEach(function(btn){
+      btn.onclick = async function(){
+        var k = Number(btn.getAttribute('data-k')), x = list[k], desc = (document.getElementById('drawerRemDesc' + k).value || '').trim(), st = document.getElementById('drawerRemSt' + k);
+        if(!desc){ st.textContent = T('Write what it was for first.', 'اكتب اتصرفوا في إيه الأول.'); return; }
+        if(!confirm(T('Record a cash expense of ' + fmt(x.missing) + ' EGP on ' + x.date + '?', 'تسجّل مصروف كاش ' + fmt(x.missing) + ' جنيه يوم ' + x.date + '؟'))) return;
+        btn.disabled = true; st.textContent = '';
+        try{
+          var r = await fetch(BACKEND_URL + '/api/expenses', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeader()), body: JSON.stringify({ description: desc, amount: x.missing, expenseDate: x.date, paymentMethod: 'cash' }) });
+          if(!r.ok) throw new Error('Server error ' + r.status);
+          if(typeof loadExpenses === 'function') try{ loadExpenses(); }catch(e){}
+          check();
+        }catch(e){ btn.disabled = false; st.textContent = T('Could not save: ', 'ماتسجلش: ') + (e.message || e); }
+      };
+    });
+  }
+  window.checkDrawerReminder = check;
+  setTimeout(check, 4000);
+  setInterval(check, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') check(); });
+  document.addEventListener('click', function(e){ if(e.target && (e.target.id === 'addExpenseBtn' || e.target.id === 'dcSaveBtn')) setTimeout(check, 2500); });
+})();
+</script>
 </body>
 </html>
