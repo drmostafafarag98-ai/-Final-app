@@ -9278,6 +9278,19 @@ function drGroupsHtml(items, cardFor){
     .dr-sw:checked{background:var(--maroon)}
     .dr-sw:checked::after{transform:translateX(18px)}
     .dr-sw:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+    .dr-pill{display:inline-block;font-size:0.7rem;font-weight:600;border-radius:999px;padding:2px 9px;background:#eceff0;color:#3d4a46}
+    .dr-card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    .dr-card-actions button,.dr-field button,.dr-merge button{min-height:44px;padding:0 14px;font-size:0.84rem;font-weight:600;border-radius:12px}
+    .dr-contact{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:12px}
+    .dr-field{padding:11px 14px;border-top:1px solid #e8ece9;display:flex;flex-direction:column;gap:6px}
+    .dr-field:first-of-type{border-top:none}
+    .dr-field>label,.dr-flabel{font-size:0.76rem;font-weight:600;color:#3d4a46}
+    .dr-field>label small{font-weight:400;color:#5b6863}
+    .dr-frow{display:flex;gap:8px}
+    .dr-frow input{flex:1;min-width:0;min-height:44px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:inherit;font-size:0.86rem}
+    .dr-tg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 14px;border-top:1px solid #e8ece9;min-height:44px}
+    .dr-merge{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+    .dr-merge select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:inherit;font-size:0.84rem;max-width:100%}
   </style>` + sec('Waiting for you', g.wait, true) + sec('Owner & partners', g.top) + sec('Doctors', g.doc) + sec('Front desk', g.desk) + sec('No access', g.gone);
 }
 async function applyRolePreset(email, key, btn, curRole){
@@ -9355,45 +9368,40 @@ function renderDoctorsRoster(items){
     const otherOptions = items.filter(o=> o.email !== d.email)
       .map(o=> `<option value="${escapeHtml(o.email)}">${escapeHtml(o.name || o.email)}</option>`).join('');
     return drWrap(d, `<div class="dr-old">
-      <div style="font-size:0.85rem;font-weight:600;">${escapeHtml(d.name || d.email)}</div>
-      <div style="font-size:0.78rem;color:#5b6863;">${escapeHtml(d.email)} · <span style="color:${statusColor};font-weight:600;">${d.status}</span>${d.status === 'approved' ? ' · ' + escapeHtml(d.role || 'doctor') : ''}</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">${actions}</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);align-items:center;">
-        <span style="font-size:0.72rem;color:#8a938e;">Same person, duplicate entry?</span>
-        <select class="merge-target-select" data-email="${d.email}" style="font-size:0.72rem;padding:3px 6px;border:1px solid var(--line);border-radius:4px;background:var(--panel);">
+      <div class="dr-card-actions">${actions}</div>
+      <div class="dr-contact">
+        <div class="dr-field">
+          <label for="dn-${escapeHtml(d.email)}">Name shown in the app</label>
+          <div class="dr-frow"><input id="dn-${escapeHtml(d.email)}" type="text" class="doctor-name-input" data-email="${d.email}" value="${escapeHtml(d.name || '')}"><button type="button" class="ghost doctor-name-btn" data-email="${d.email}">Rename</button></div>
+        </div>
+        <div class="dr-field">
+          <label for="dp-${escapeHtml(d.email)}">WhatsApp number <small>(for "patient arrived" messages)</small></label>
+          <div class="dr-frow"><input id="dp-${escapeHtml(d.email)}" type="text" inputmode="tel" class="doctor-phone-input" data-email="${d.email}" value="${escapeHtml(d.phone || '')}" placeholder="01xxxxxxxxx"><button type="button" class="ghost doctor-phone-btn" data-email="${d.email}">Save</button></div>
+        </div>
+        <div class="dr-field">
+          <label for="dw-${escapeHtml(d.email)}">Email / password login</label>
+          <div class="dr-frow"><input id="dw-${escapeHtml(d.email)}" type="password" class="set-password-input" data-email="${d.email}" placeholder="Set a password"><button type="button" class="ghost set-password-btn" data-email="${d.email}">Set</button><button type="button" class="ghost copy-password-btn" data-email="${d.email}" title="Copy email + password so you can save it somewhere before it's gone" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy</button></div>
+        </div>
+        ${(CLINIC && CLINIC.features && CLINIC.features.branches) ? `<div class="dr-field">
+          <label for="db-${escapeHtml(d.email)}">Branch</label>
+          <div class="dr-frow"><input id="db-${escapeHtml(d.email)}" type="text" class="doctor-branch-input" data-email="${d.email}" value="${escapeHtml(d.branch || '')}" placeholder="e.g. Heliopolis"><button type="button" class="ghost doctor-branch-btn" data-email="${d.email}">Save</button></div>
+        </div>` : ''}
+        ${d.status === 'approved' ? `<div class="dr-tg">
+          <span style="flex:1;font-size:0.84rem;font-weight:600;">Telegram alerts</span>
+          <span class="dr-pill" style="background:${d.telegram_chat_id ? '#e3f4ea' : '#fbe9e9'};color:${d.telegram_chat_id ? '#0b6b36' : '#9b2c2c'};">${d.telegram_chat_id ? 'Linked ✓' : 'Not linked'}</span>
+          <button type="button" class="ghost telegram-link-btn" data-email="${d.email}" style="min-height:44px;padding:0 14px;font-size:0.84rem;font-weight:600;border-radius:12px;">Copy link</button>
+          ${d.telegram_chat_id ? `<button type="button" class="ghost telegram-test-btn" data-email="${d.email}" style="min-height:44px;padding:0 14px;font-size:0.84rem;font-weight:600;border-radius:12px;">Send test</button>` : ''}
+        </div>` : ''}
+      </div>
+      ${d.role !== 'owner' ? drPermHtml(d) : ''}
+      <div class="dr-merge">
+        <span style="flex:1;min-width:200px;font-size:0.76rem;color:#5b6863;line-height:1.4;">Same person entered twice? Merge the duplicate entry into this one.</span>
+        <select class="merge-target-select" data-email="${d.email}" aria-label="Merge into">
           <option value="">merge into…</option>
           ${otherOptions}
         </select>
-        <button type="button" class="ghost merge-doctor-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Merge</button>
+        <button type="button" class="ghost merge-doctor-btn" data-email="${d.email}">Merge</button>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);align-items:center;">
-        <span style="font-size:0.72rem;color:#8a938e;">Email/password login:</span>
-        <input type="password" class="set-password-input" data-email="${d.email}" placeholder="Set a password" style="font-size:0.72rem;padding:3px 6px;border:1px solid var(--line);border-radius:4px;background:var(--panel);min-width:120px;">
-        <button type="button" class="ghost set-password-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Set</button>
-        <button type="button" class="ghost copy-password-btn" data-email="${d.email}" title="Copy email + password so you can save it somewhere before it's gone" style="font-size:0.72rem;padding:3px 8px;display:inline-flex;align-items:center;gap:4px;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy</button>
-      </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);align-items:center;">
-        <span style="font-size:0.72rem;color:#8a938e;">Name shown in the app:</span>
-        <input type="text" class="doctor-name-input" data-email="${d.email}" value="${escapeHtml(d.name || '')}" style="font-size:0.72rem;padding:3px 6px;border:1px solid var(--line);border-radius:4px;min-width:160px;">
-        <button type="button" class="ghost doctor-name-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Rename</button>
-      </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);align-items:center;">
-        <span style="font-size:0.72rem;color:#8a938e;">WhatsApp number (for "patient arrived" messages):</span>
-        <input type="text" class="doctor-phone-input" data-email="${d.email}" value="${escapeHtml(d.phone || '')}" placeholder="01xxxxxxxxx" style="font-size:0.72rem;padding:3px 6px;border:1px solid var(--line);border-radius:4px;background:var(--paper);width:130px;">
-        <button type="button" class="ghost doctor-phone-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Save</button>
-      </div>
-      ${(CLINIC && CLINIC.features && CLINIC.features.branches) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center;">
-        <span style="font-size:0.72rem;color:#8a938e;">Branch:</span>
-        <input type="text" class="doctor-branch-input" data-email="${d.email}" value="${escapeHtml(d.branch || '')}" placeholder="e.g. Heliopolis" style="font-size:0.72rem;padding:3px 6px;border:1px solid var(--line);border-radius:4px;background:var(--paper);width:130px;">
-        <button type="button" class="ghost doctor-branch-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Save</button>
-      </div>` : ''}
-      ${d.status === 'approved' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center;">
-        <span style="font-size:0.72rem;color:#8a938e;">Telegram alerts:</span>
-        <span style="font-size:0.72rem;font-weight:700;color:${d.telegram_chat_id ? '#0b8043' : '#a33d3d'};">${d.telegram_chat_id ? 'Linked ✓' : 'Not linked'}</span>
-        <button type="button" class="ghost telegram-link-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Copy link</button>
-        ${d.telegram_chat_id ? `<button type="button" class="ghost telegram-test-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Send test</button>` : ''}
-      </div>` : ''}
-      ${d.role !== 'owner' ? drPermHtml(d) : ''}
     </div>`);
   };
   container.innerHTML = telegramSetupBoxHtml() + drGroupsHtml(items, __cardFor);
