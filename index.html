@@ -9260,6 +9260,24 @@ function drGroupsHtml(items, cardFor){
     .dr-preset.on{border:2px solid var(--maroon);background:#e3efec;color:#164a45;font-weight:800}
     .dr-hint{font-size:.76rem;color:#5b6863;margin-top:6px;line-height:1.5}
     @media(min-width:700px){.dr-presets{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    .dr-perms{display:grid;gap:10px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);grid-template-columns:minmax(0,1fr)}
+    @media(min-width:760px){.dr-perms{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+    .dr-pgrp{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+    .dr-phead{display:flex;align-items:center;gap:10px;padding:12px 14px}
+    .dr-phead h4{margin:0;font-size:0.9rem;color:var(--ink)}
+    .dr-pdesc{font-size:0.74rem;color:#5b6863;line-height:1.4;margin-top:1px}
+    .dr-gcount{margin-inline-start:auto;font-size:0.72rem;font-weight:600;color:#3d4a46;background:#eceff0;border-radius:999px;padding:3px 9px;white-space:nowrap}
+    .dr-prow{display:flex;align-items:center;gap:12px;min-height:52px;padding:9px 14px;border-top:1px solid #e8ece9;cursor:pointer}
+    .dr-prow.warn{background:#fff9ee}
+    .dr-ptxt{flex:1;min-width:0}
+    .dr-plabel{display:block;font-size:0.84rem;font-weight:600;color:var(--ink);line-height:1.35}
+    .dr-phint{display:block;font-size:0.74rem;color:#5b6863;line-height:1.4;margin-top:2px}
+    .dr-ptag{font-size:0.66rem;font-weight:600;color:#7a4f0f;background:#fbf1df;border-radius:999px;padding:1px 7px;white-space:nowrap;vertical-align:1px}
+    .dr-sw{appearance:none;-webkit-appearance:none;width:44px;height:26px;border-radius:13px;background:#c3ccc8;position:relative;margin:0;flex:none;cursor:pointer;transition:background .15s}
+    .dr-sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+    .dr-sw:checked{background:var(--maroon)}
+    .dr-sw:checked::after{transform:translateX(18px)}
+    .dr-sw:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
   </style>` + sec('Waiting for you', g.wait, true) + sec('Owner & partners', g.top) + sec('Doctors', g.doc) + sec('Front desk', g.desk) + sec('No access', g.gone);
 }
 async function applyRolePreset(email, key, btn, curRole){
@@ -9276,6 +9294,44 @@ async function applyRolePreset(email, key, btn, curRole){
     await loadDoctorsRoster();
     el('doctorsStatus').textContent = `${email} is now a ${pr.label}.`;
   }catch(e){ btn.disabled = false; el('doctorsStatus').textContent = 'Could not save: ' + (e.message || e); }
+}
+// Detailed permissions as 3 grouped cards with switches. Keeps the same
+// .perm-checkbox[data-key] / .dashboard-access-checkbox inputs the save handlers use.
+function drPermHtml(d){
+  const P = d.permissions || {};
+  const sw = (cls, attrs, on)=> `<input type="checkbox" class="dr-sw ${cls}" ${attrs} ${on ? 'checked' : ''}>`;
+  const row = (key, label, hint, tag, warn)=> `<label class="dr-prow${warn ? ' warn' : ''}"><span class="dr-ptxt"><span class="dr-plabel">${label}${tag ? ` <span class="dr-ptag">${tag}</span>` : ''}</span><span class="dr-phint">${hint}</span></span>${sw('perm-checkbox', `data-key="${key}"`, !!P[key])}</label>`;
+  const dashRow = `<label class="dr-prow"><span class="dr-ptxt"><span class="dr-plabel">Dashboard</span><span class="dr-phint">Payment and confirmation stats.</span></span>${sw('dashboard-access-checkbox', `data-email="${escapeHtml(d.email)}"`, !!d.can_view_dashboard)}</label>`;
+  const grp = (title, desc, svg, rows)=> `<section class="dr-pgrp"><div class="dr-phead"><div style="width:34px;height:34px;border-radius:10px;background:#e3f0ee;display:flex;align-items:center;justify-content:center;flex:none;color:var(--maroon);"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg></div><div style="min-width:0;"><h4>${title}</h4><div class="dr-pdesc">${desc}</div></div><span class="dr-gcount"></span></div>${rows}</section>`;
+  const people = '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>';
+  const money = '<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>';
+  const tools = '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>';
+  const html = `<div class="permissions-checklist dr-perms" data-email="${escapeHtml(d.email)}">`
+    + grp('Patients &amp; visits', 'Whose patients and appointments this person can see and change.', people,
+        row('own_patients_only', 'Own patients only', 'Hides every other doctor&rsquo;s visits, patients and packages.', 'Restricts', true)
+      + row('view_other_patients', 'See other doctors&rsquo; notes &amp; history', 'Read patient notes written by colleagues.')
+      + row('manage_other_appointments', 'Book / edit other doctors&rsquo; appointments', 'Can move or add visits on a colleague&rsquo;s calendar.')
+      + row('edit_cancel_appointments', 'Edit / cancel appointments', 'Change the time of a visit or cancel it.'))
+    + grp('Money', 'Payments, packages and pay figures.', money,
+        row('view_payments', 'See / record payments', 'Take payments and see what patients owe.')
+      + row('register_packages', 'Backfill an old package', 'Enter a package that was bought before the app.')
+      + row('view_payroll', 'View Doctor Payroll', 'Sees everyone&rsquo;s pay, not only their own.', 'Sensitive')
+      + row('partner_view', 'Partner', 'Sees the same money totals as the owner, including Friday event pay. Needs Dashboard.', 'Sensitive', true))
+    + grp('Team &amp; tools', 'Dashboard, messages and who can join the team.', tools,
+        dashRow
+      + row('view_applicants', 'Training applicants', 'See the list and CVs, set status and rating. Needs Dashboard.')
+      + row('send_whatsapp', 'Send WhatsApp messages', 'Reminders and policy messages to patients.')
+      + row('manage_team', 'Add / remove doctors', 'Approve new people and remove access.', 'Admin'))
+    + `</div>`;
+  return html;
+}
+// "3 of 4 on" under each group title, kept live as switches are flipped.
+function drUpdateCounts(root){
+  root.querySelectorAll('.dr-pgrp').forEach(g=>{
+    const all = g.querySelectorAll('.dr-sw');
+    const on = g.querySelectorAll('.dr-sw:checked').length;
+    const c = g.querySelector('.dr-gcount'); if(c) c.textContent = `${on} of ${all.length} on`;
+  });
 }
 function renderDoctorsRoster(items){
   const container = el('doctorsList');
@@ -9337,67 +9393,15 @@ function renderDoctorsRoster(items){
         <button type="button" class="ghost telegram-link-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Copy link</button>
         ${d.telegram_chat_id ? `<button type="button" class="ghost telegram-test-btn" data-email="${d.email}" style="font-size:0.72rem;padding:3px 8px;">Send test</button>` : ''}
       </div>` : ''}
-      ${d.role !== 'owner' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;align-items:center;">
-        <label style="font-size:0.72rem;color:#8a938e;display:flex;align-items:center;gap:5px;cursor:pointer;">
-          <input type="checkbox" class="dashboard-access-checkbox" data-email="${d.email}" ${d.can_view_dashboard ? 'checked' : ''}>
-          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg> Can view Dashboard (payment/confirmation stats)
-        </label>
-      </div>
-      <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);">
-        <div style="font-size:0.72rem;color:#8a938e;margin-bottom:6px;display:flex;align-items:center;gap:5px;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Detailed permissions:</div>
-        <div class="permissions-checklist" data-email="${d.email}" style="display:flex;flex-direction:column;gap:5px;">
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="view_payments" ${d.permissions?.view_payments ? 'checked' : ''}>
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg> See/record payments
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="manage_other_appointments" ${d.permissions?.manage_other_appointments ? 'checked' : ''}>
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg> Book/edit other doctors' appointments
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="send_whatsapp" ${d.permissions?.send_whatsapp ? 'checked' : ''}>
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M22 2 11 13"/><path d="M22 2 15 22 11 13 2 9 22 2Z"/></svg> Send WhatsApp messages
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="view_applicants" ${d.permissions?.view_applicants ? 'checked' : ''}>
-            Training applicants (see list &amp; CVs, set status/rating; needs Dashboard access)
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;">
-            <input type="checkbox" class="perm-checkbox" data-key="partner_view" ${d.permissions?.partner_view ? 'checked' : ''}>
-            🤝 Partner — sees the same money totals as the owner (includes Friday event pay in payroll; needs Dashboard access)
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;color:#b45309;font-weight:600;">
-            <input type="checkbox" class="perm-checkbox" data-key="own_patients_only" ${d.permissions?.own_patients_only ? 'checked' : ''}>
-            🔒 Own patients only (hide all other doctors' visits, patients &amp; packages)
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="view_other_patients" ${d.permissions?.view_other_patients ? 'checked' : ''}>
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> See other doctors' patient notes/history
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="edit_cancel_appointments" ${d.permissions?.edit_cancel_appointments ? 'checked' : ''}>
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit/cancel appointments
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="manage_team" ${d.permissions?.manage_team ? 'checked' : ''}>
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Add/remove doctors from the team
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="register_packages" ${d.permissions?.register_packages ? 'checked' : ''}>
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg> Backfill an existing/old package
-          </label>
-          <label style="font-size:0.72rem;display:flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" class="perm-checkbox" data-key="view_payroll" ${d.permissions?.view_payroll ? 'checked' : ''}>
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> View Doctor Payroll (everyone's pay)
-          </label>
-        </div>
-      </div>` : ''}
+      ${d.role !== 'owner' ? drPermHtml(d) : ''}
     </div>`);
   };
   container.innerHTML = telegramSetupBoxHtml() + drGroupsHtml(items, __cardFor);
   container.querySelectorAll('details.dr-person').forEach(dt=> dt.addEventListener('toggle', ()=>{ if(dt.open) DR_OPEN.add(dt.dataset.email); else DR_OPEN.delete(dt.dataset.email); }));
   container.querySelectorAll('.dr-preset').forEach(b=> b.addEventListener('click', ()=> applyRolePreset(b.dataset.email, b.dataset.preset, b, b.dataset.role)));
   container.querySelectorAll('.permissions-checklist').forEach(list=>{
+    drUpdateCounts(list);
+    list.addEventListener('change', ()=> drUpdateCounts(list));
     list.querySelectorAll('.perm-checkbox').forEach(cb=>{
       cb.addEventListener('change', ()=>{
         const email = list.getAttribute('data-email');
