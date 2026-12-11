@@ -15606,7 +15606,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     var out = [], cut = Date.now() - 7*DAY;
     try{ var tx = db.transaction('items','readwrite'), st = tx.objectStore('items');
       st.openCursor().onsuccess = function(e){ var c = e.target.result; if(!c) return; if(c.value.at < cut) c.delete(); else out.push(c.value); c.continue(); };
-      tx.oncomplete = function(){ db.close(); var me = myClinic(); out = out.filter(function(x){ return !x.clinic || x.clinic === me; }); out.sort(function(a,b){ return b.at - a.at; }); res(out.slice(0, 60)); };
+      tx.oncomplete = function(){ db.close(); var me = myClinic(); out = out.filter(function(x){ return (x.clinic || 'EMPOWER') === me; }); out.sort(function(a,b){ return b.at - a.at; }); res(out.slice(0, 60)); };
       tx.onerror = function(){ db.close(); res(out); };
     }catch(e){ db.close(); res([]); } }); }); }
   function addHistory(title, body){ return idb().then(function(db){ if(!db) return; try{ var tx = db.transaction('items','readwrite');
