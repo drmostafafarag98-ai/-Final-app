@@ -1838,6 +1838,7 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
         <div style="padding:12px 16px;flex:1;overflow-y:auto;display:flex;flex-direction:column;min-height:0;">
           <textarea id="noteExpandTextarea" style="flex:1;min-height:220px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.86rem;line-height:1.6;font-family:inherit;resize:vertical;"></textarea>
           <div id="noteExpandTabStatus" style="font-size:0.75rem;color:#8a938e;margin-top:6px;"></div>
+          <div id="noteExpandImages" style="display:none;gap:8px;overflow-x:auto;margin-top:8px;padding-bottom:2px;flex-shrink:0;"></div>
           <div id="noteExpandMicStrip" style="display:none;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border-radius:999px;background:#fdecea;color:#b3261e;font-size:0.82rem;">
             <span style="width:9px;height:9px;border-radius:50%;background:#d93025;flex-shrink:0;animation:noteMicBlink 1s infinite;"></span>
             <span id="noteExpandMicTimer" style="font-variant-numeric:tabular-nums;font-weight:700;">0:00</span>
@@ -5350,6 +5351,45 @@ function renderNoteExpandTabBar(){
   });
 }
 
+// Thumbnails of the photos/videos attached to the open session (or to all
+// sessions on the Summary tab), so they show without opening the full page.
+let noteExpandImagesToken = 0;
+async function noteExpandListMedia(sessionId){
+  if(isApproved()){
+    try{
+      const res = await fetch(`${BACKEND_URL}/api/sessions/${encodeURIComponent(sessionId)}/images`, { headers: authHeader() });
+      if(res.ok) return (await res.json()).map(img=> ({ url: img.url, video: isVideoName(img.filename) }));
+    }catch(e){ console.error('Could not load images from server, falling back to local:', e); }
+  }
+  try{
+    const local = await imageDB.listForSession(sessionId);
+    return local.map(img=> ({ url: URL.createObjectURL(img.blob), video: false }));
+  }catch(e){ return []; }
+}
+async function renderNoteExpandImages(tab){
+  const box = el('noteExpandImages');
+  const token = ++noteExpandImagesToken;
+  box.innerHTML = '';
+  box.style.display = 'none';
+  if(!tab) return;
+  const ids = tab.type === 'session' ? [tab.id] : (tab.type === 'summary' ? noteExpandTabs.filter(t=> t.type === 'session').map(t=> t.id) : []);
+  if(!ids.length) return;
+  const lists = await Promise.all(ids.map(id=> noteExpandListMedia(id)));
+  if(token !== noteExpandImagesToken) return; // the user switched tabs meanwhile
+  const items = [].concat(...lists);
+  if(!items.length) return;
+  items.forEach(item=>{
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:relative;width:72px;height:72px;flex-shrink:0;cursor:pointer;';
+    wrap.innerHTML = item.video
+      ? `<video src="${item.url}#t=0.1" preload="metadata" muted playsinline style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:#000;"></video><span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font-size:1.2rem;text-shadow:0 0 6px #000;pointer-events:none;">▶</span>`
+      : `<img src="${item.url}" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line);">`;
+    wrap.addEventListener('click', ()=> window.open(item.url, '_blank'));
+    box.appendChild(wrap);
+  });
+  box.style.display = 'flex';
+}
+
 function switchNoteExpandTab(index){
   if(noteMicRecorder){
     el('noteExpandTabStatus').textContent = 'Stop the recording first.';
@@ -5360,6 +5400,7 @@ function switchNoteExpandTab(index){
   noteExpandActiveTabIndex = index;
   renderNoteExpandTabBar();
   const tab = noteExpandTabs[index];
+  renderNoteExpandImages(tab);
   if(!tab) return;
   if(tab.type === 'summary'){
     el('noteExpandTextarea').value = noteExpandSummaryLoading ? '' : noteExpandSummaryText;
