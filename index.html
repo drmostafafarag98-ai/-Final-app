@@ -16116,8 +16116,9 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
 })();
 </script>
 <script id="drawerReminder">
-// Reminder: a closed day whose drawer went down (cash counted - total rest) by more than the cash expenses recorded
-// for that day. Stays on screen for the owner / finance users until expenses that cover the gap are recorded.
+// Reminder: a closed day whose drawer went down (cash counted - total rest) by more than what is recorded as leaving
+// it that day (cash expenses + cash→InstaPay transfers + cash doctor withdrawals). Shown inside the Expenses section,
+// plus a small chip that opens the same list in a popup with a close button.
 (function(){
   function ar(){ try{ return typeof appLang !== 'undefined' && appLang === 'ar'; }catch(e){ return false; } }
   function T(en, a){ return ar() ? a : en; }
@@ -16126,14 +16127,36 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   var busy = false, open = false, lastList = [];
   function allowed(){ try{ return !!(signedInDoctor && (signedInDoctor.role === 'owner' || signedInDoctor.can_view_dashboard)); }catch(e){ return false; } }
   function ym(d){ return d.slice(0, 7); }
-  function box(){
+  function monthEnd(m){ var d = new Date(m + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); }
+  function chipEl(){
     var b = document.getElementById('drawerRem');
-    if(!b){
-      b = document.createElement('div'); b.id = 'drawerRem';
-      b.style.cssText = 'display:none;position:fixed;z-index:8999;color:#1c2a28;line-height:1.5;';
-      document.body.appendChild(b);
-    }
+    if(!b){ b = document.createElement('div'); b.id = 'drawerRem'; b.style.display = 'none'; document.body.appendChild(b); }
     return b;
+  }
+  function popEl(){
+    var o = document.getElementById('drawerRemPop');
+    if(!o){
+      o = document.createElement('div'); o.id = 'drawerRemPop';
+      o.style.cssText = 'display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.45);align-items:flex-start;justify-content:center;padding:16px 12px;';
+      o.addEventListener('click', function(e){ if(e.target === o) closePop(); });
+      document.body.appendChild(o);
+    }
+    return o;
+  }
+  function inlineEl(){
+    var x = document.getElementById('drawerRemInline');
+    if(!x){
+      var anchor = document.getElementById('expenseDescInput');
+      var panel = anchor && anchor.parentElement && anchor.parentElement.parentElement;
+      if(!panel) return null;
+      x = document.createElement('div'); x.id = 'drawerRemInline'; x.style.display = 'none';
+      panel.insertBefore(x, panel.firstChild);
+    }
+    return x;
+  }
+  function closePop(){ open = false; popEl().style.display = 'none'; document.body.style.overflow = ''; }
+  async function getJson(url){
+    try{ var r = await fetch(url, { headers: authHeader() }); if(!r.ok) return null; return await r.json(); }catch(e){ return null; }
   }
   async function check(){
     if(busy || !allowed() || typeof BACKEND_URL === 'undefined') return;
@@ -16142,65 +16165,122 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       var today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
       var months = [ym(today)];
       if(Number(today.slice(8)) <= 10){ var d = new Date(today + 'T12:00:00Z'); d.setUTCDate(0); months.unshift(d.toISOString().slice(0, 7)); }
+      var start = months[0] + '-01', end = monthEnd(months[months.length - 1]);
+      var out = {};
+      var tr = await getJson(BACKEND_URL + '/api/transfers?start=' + start + '&end=' + end);
+      (Array.isArray(tr) ? tr : []).forEach(function(t){ if(t.from_method === 'cash'){ var k = String(t.transfer_date).slice(0, 10); out[k] = out[k] || { tr: 0, wd: 0 }; out[k].tr += Number(t.amount) || 0; } });
+      var wd = await getJson(BACKEND_URL + '/api/doctor-withdrawals?start=' + start + '&end=' + end);
+      (Array.isArray(wd) ? wd : []).forEach(function(w){ if(w.payment_method !== 'instapay'){ var k = String(w.withdrawal_date).slice(0, 10); out[k] = out[k] || { tr: 0, wd: 0 }; out[k].wd += Number(w.amount) || 0; } });
       var list = [];
       for(var i = 0; i < months.length; i++){
-        var r = await fetch(BACKEND_URL + '/api/daily-close/month?month=' + months[i], { headers: authHeader() });
-        if(!r.ok) continue;
-        var j = await r.json().catch(function(){ return null; }); if(!j || !j.days) continue;
+        var j = await getJson(BACKEND_URL + '/api/daily-close/month?month=' + months[i]);
+        if(!j || !j.days) continue;
         j.days.forEach(function(day){
           var c = day.closing; if(!c || c.total_rest == null) return;
-          var spent = Number(c.counted_cash) - Number(c.total_rest), missing = Math.round(spent - (day.app.expCash || 0));
-          if(missing >= 1) list.push({ date: day.date, spent: Math.round(spent), rec: Math.round(day.app.expCash || 0), missing: missing });
+          var o = out[day.date] || { tr: 0, wd: 0 };
+          var spent = Number(c.counted_cash) - Number(c.total_rest);
+          var rec = (day.app.expCash || 0) + o.tr + o.wd;
+          var missing = Math.round(spent - rec);
+          if(missing >= 1) list.push({ date: day.date, spent: Math.round(spent), rec: Math.round(rec), missing: missing });
         });
       }
       render(list);
     }catch(e){ /* quiet: it tries again later */ }
     busy = false;
   }
-  function render(list){
-    var b = box(); lastList = list;
-    if(!list.length){ b.style.display = 'none'; b.innerHTML = ''; open = false; return; }
-    var total = list.reduce(function(t, x){ return t + x.missing; }, 0);
-    if(!open){
-      // Small chip in the corner: always visible, never in the way. Tap to open the list.
-      b.style.cssText = 'display:block;position:fixed;z-index:8999;right:12px;bottom:150px;';
-      b.innerHTML = '<button type="button" id="drawerRemChip" style="background:#fff7e6;color:#8a4b10;border:1px solid #e8c77a;border-radius:999px;padding:7px 12px;font-size:.78rem;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.14);cursor:pointer;">'
-        + T('Drawer: ', 'الدرج: ') + fmt(total) + T(' not recorded', ' مش متسجلة') + ' (' + list.length + ')</button>';
-      document.getElementById('drawerRemChip').onclick = function(){ open = true; render(lastList); };
-      return;
-    }
-    b.style.cssText = 'display:block;position:fixed;z-index:8999;left:12px;right:12px;top:12px;max-width:560px;margin:0 auto;background:#fff7e6;border:1px solid #e8c77a;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.16);padding:12px 14px;font-size:.88rem;line-height:1.5;color:#1c2a28;max-height:60vh;overflow:auto;';
-    var h = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;"><b>' + T('Drawer money not recorded as expenses', 'فلوس طلعت من الدرج ومش متسجلة مصاريف') + '</b>'
-      + '<button type="button" id="drawerRemLater" style="background:#1f5c56;color:#fff;border:0;border-radius:999px;padding:5px 12px;font-size:.8rem;font-weight:700;cursor:pointer;">' + T('Hide', 'إخفاء') + '</button></div>';
+  function doctorOptions(){
+    var names = [];
+    try{ names = (PAYROLL_RULES || []).map(function(r){ return r.label; }); }catch(e){}
+    try{ var me = signedInDoctor && signedInDoctor.name; if(me && names.indexOf(me) < 0) names.push(me); }catch(e){}
+    return '<option value="">' + esc(T('Which doctor?', 'أنهي دكتور؟')) + '</option>' + names.map(function(n){ return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('');
+  }
+  var inp = 'padding:7px 10px;border:1px solid #e3d3a8;border-radius:10px;font-size:.85rem;background:#fff;';
+  var btn = 'background:#1f5c56;color:#fff;border:0;border-radius:10px;padding:7px 12px;font-size:.82rem;font-weight:700;cursor:pointer;';
+  function rowsHtml(list, pfx){
+    var h = '';
     list.forEach(function(x, k){
-      h += '<div style="border-top:1px solid #f0dcae;padding:8px 0;">'
+      var id = pfx + k;
+      h += '<div style="border-top:1px solid #f0dcae;padding:10px 0;">'
         + '<div><b>' + esc(x.date) + '</b> · ' + T('left the drawer: ', 'طلع من الدرج: ') + '<b>' + fmt(x.spent) + '</b> · ' + T('recorded: ', 'متسجل: ') + fmt(x.rec) + ' · <span style="color:#a33d3d;">' + T('missing: ', 'ناقص: ') + '<b>' + fmt(x.missing) + '</b></span></div>'
-        + '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><input type="text" id="drawerRemDesc' + k + '" placeholder="' + esc(T('What was it for?', 'اتصرفوا في إيه؟')) + '" style="flex:1;min-width:140px;padding:7px 10px;border:1px solid #e3d3a8;border-radius:10px;font-size:.85rem;">'
-        + '<button type="button" class="drawerRemAdd" data-k="' + k + '" style="background:#1f5c56;color:#fff;border:0;border-radius:10px;padding:7px 12px;font-size:.82rem;font-weight:700;cursor:pointer;">' + T('Record ', 'سجّل ') + fmt(x.missing) + T(' cash expense', ' مصروف كاش') + '</button></div>'
-        + '<div id="drawerRemSt' + k + '" style="font-size:.76rem;color:#a33d3d;"></div></div>';
+        + '<div style="display:flex;gap:6px;margin-top:6px;align-items:center;font-size:.8rem;color:#5b6863;">' + T('Amount', 'المبلغ') + ' <input type="number" id="dr' + id + 'Amt" value="' + x.missing + '" style="' + inp + 'width:100px;"> ' + T('EGP', 'جنيه') + '</div>'
+        + '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><input type="text" id="dr' + id + 'Desc" placeholder="' + esc(T('What was it for?', 'اتصرفوا في إيه؟')) + '" style="' + inp + 'flex:1;min-width:140px;">'
+        + '<button type="button" class="drawerRemAct" data-k="' + k + '" data-id="' + id + '" data-act="exp" style="' + btn + '">' + T('Record as cash expense', 'سجّلها مصروف كاش') + '</button></div>'
+        + '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center;"><span style="font-size:.78rem;color:#5b6863;">' + T('or a doctor moved it to InstaPay:', 'أو دكتور حوّلها إنستاباي:') + '</span><select id="dr' + id + 'Doc" style="' + inp + 'flex:1;min-width:120px;">' + doctorOptions() + '</select>'
+        + '<button type="button" class="drawerRemAct" data-k="' + k + '" data-id="' + id + '" data-act="tr" style="' + btn + 'background:#2f5f8a;">' + T('Moved to InstaPay', 'اتحوّلت إنستاباي') + '</button></div>'
+        + '<div id="dr' + id + 'St" style="font-size:.76rem;color:#a33d3d;"></div></div>';
     });
-    b.innerHTML = h;
-    document.getElementById('drawerRemLater').onclick = function(){ open = false; render(lastList); };
-    b.querySelectorAll('.drawerRemAdd').forEach(function(btn){
-      btn.onclick = async function(){
-        var k = Number(btn.getAttribute('data-k')), x = list[k], desc = (document.getElementById('drawerRemDesc' + k).value || '').trim(), st = document.getElementById('drawerRemSt' + k);
-        if(!desc){ st.textContent = T('Write what it was for first.', 'اكتب اتصرفوا في إيه الأول.'); return; }
-        if(!confirm(T('Record a cash expense of ' + fmt(x.missing) + ' EGP on ' + x.date + '?', 'تسجّل مصروف كاش ' + fmt(x.missing) + ' جنيه يوم ' + x.date + '؟'))) return;
-        btn.disabled = true; st.textContent = '';
+    return h;
+  }
+  function wire(root, list){
+    root.querySelectorAll('.drawerRemAct').forEach(function(b){
+      b.onclick = async function(){
+        var k = Number(b.getAttribute('data-k')), id = b.getAttribute('data-id'), act = b.getAttribute('data-act'), x = list[k];
+        var st = document.getElementById('dr' + id + 'St');
+        var amt = Math.round(Number(document.getElementById('dr' + id + 'Amt').value) || 0);
+        st.textContent = '';
+        if(amt < 1){ st.textContent = T('Enter the amount.', 'اكتب المبلغ.'); return; }
+        var url, body, q;
+        if(act === 'exp'){
+          var desc = (document.getElementById('dr' + id + 'Desc').value || '').trim();
+          if(!desc){ st.textContent = T('Write what it was for first.', 'اكتب اتصرفوا في إيه الأول.'); return; }
+          q = T('Record a cash expense of ' + fmt(amt) + ' EGP on ' + x.date + '?', 'تسجّل مصروف كاش ' + fmt(amt) + ' جنيه يوم ' + x.date + '؟');
+          url = '/api/expenses'; body = { description: desc, amount: amt, expenseDate: x.date, paymentMethod: 'cash' };
+        }else{
+          var doc = document.getElementById('dr' + id + 'Doc').value;
+          if(!doc){ st.textContent = T('Pick the doctor who moved it.', 'اختار الدكتور اللي حوّلها.'); return; }
+          q = T('Record that ' + doc + ' moved ' + fmt(amt) + ' EGP from cash to InstaPay on ' + x.date + '?', 'تسجّل إن ' + doc + ' حوّل ' + fmt(amt) + ' جنيه من الكاش لإنستاباي يوم ' + x.date + '؟');
+          url = '/api/transfers'; body = { amount: amt, fromMethod: 'cash', toMethod: 'instapay', transferDate: x.date, doctorName: doc, note: 'From the drawer reminder' };
+        }
+        if(!confirm(q)) return;
+        b.disabled = true;
         try{
-          var r = await fetch(BACKEND_URL + '/api/expenses', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeader()), body: JSON.stringify({ description: desc, amount: x.missing, expenseDate: x.date, paymentMethod: 'cash' }) });
-          if(!r.ok) throw new Error('Server error ' + r.status);
-          if(typeof loadExpenses === 'function') try{ loadExpenses(); }catch(e){}
+          var r = await fetch(BACKEND_URL + url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeader()), body: JSON.stringify(body) });
+          if(!r.ok){ var e2 = await r.json().catch(function(){ return {}; }); throw new Error(e2.error || ('Server error ' + r.status)); }
+          try{ if(act === 'exp' && typeof loadExpenses === 'function') loadExpenses(); if(act === 'tr' && typeof loadTransfers === 'function') loadTransfers(); }catch(e){}
           check();
-        }catch(e){ btn.disabled = false; st.textContent = T('Could not save: ', 'ماتسجلش: ') + (e.message || e); }
+        }catch(e){ b.disabled = false; st.textContent = T('Could not save: ', 'ماتسجلش: ') + (e.message || e); }
       };
     });
+  }
+  function title(){ return T('Drawer money not recorded yet', 'فلوس طلعت من الدرج ومش متسجلة'); }
+  function hint(){ return T('Record each one as a cash expense, or as cash a doctor moved to InstaPay.', 'سجّل كل مبلغ يا مصروف كاش، يا فلوس دكتور حوّلها إنستاباي.'); }
+  function render(list){
+    lastList = list;
+    var chip = chipEl(), pop = popEl(), inl = inlineEl();
+    if(!list.length){
+      chip.style.display = 'none'; chip.innerHTML = '';
+      if(inl){ inl.style.display = 'none'; inl.innerHTML = ''; }
+      if(open) closePop();
+      return;
+    }
+    var total = list.reduce(function(t, x){ return t + x.missing; }, 0);
+    // Small chip in the corner: tap to open the list.
+    chip.style.cssText = 'display:block;position:fixed;z-index:8999;right:12px;bottom:150px;';
+    chip.innerHTML = '<button type="button" id="drawerRemChip" style="background:#fff7e6;color:#8a4b10;border:1px solid #e8c77a;border-radius:999px;padding:7px 12px;font-size:.78rem;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.14);cursor:pointer;">'
+      + T('Drawer: ', 'الدرج: ') + fmt(total) + T(' not recorded', ' مش متسجلة') + ' (' + list.length + ')</button>';
+    document.getElementById('drawerRemChip').onclick = function(){ open = true; render(lastList); };
+    // Same list inside the Expenses section.
+    if(inl){
+      inl.style.cssText = 'display:block;background:#fff7e6;border:1px solid #e8c77a;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:.85rem;line-height:1.5;color:#1c2a28;';
+      inl.innerHTML = '<b>⚠️ ' + title() + ' (' + fmt(total) + ')</b><div style="font-size:.78rem;color:#5b6863;">' + hint() + '</div>' + rowsHtml(list, 'i');
+      wire(inl, list);
+    }
+    if(open){
+      pop.style.display = 'flex'; document.body.style.overflow = 'hidden';
+      pop.innerHTML = '<div style="background:#fff7e6;border:1px solid #e8c77a;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.2);width:100%;max-width:560px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;color:#1c2a28;font-size:.88rem;line-height:1.5;">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #f0dcae;flex-shrink:0;"><b>' + title() + '</b>'
+        + '<button type="button" id="drawerRemClose" aria-label="Close" style="background:#1f5c56;color:#fff;border:0;border-radius:999px;width:34px;height:34px;font-size:1.1rem;cursor:pointer;flex-shrink:0;">✕</button></div>'
+        + '<div style="overflow:auto;padding:4px 14px 12px;"><div style="font-size:.78rem;color:#5b6863;margin:6px 0;">' + hint() + '</div>' + rowsHtml(list, 'p') + '</div></div>';
+      document.getElementById('drawerRemClose').onclick = closePop;
+      wire(pop, list);
+    }
   }
   window.checkDrawerReminder = check;
   setTimeout(check, 4000);
   setInterval(check, 10 * 60 * 1000);
   document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') check(); });
-  document.addEventListener('click', function(e){ if(e.target && (e.target.id === 'addExpenseBtn' || e.target.id === 'dcSaveBtn')) setTimeout(check, 2500); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && open) closePop(); });
+  document.addEventListener('click', function(e){ if(e.target && /^(addExpenseBtn|dcSaveBtn|addTransferBtn|addWithdrawalBtn)$/.test(e.target.id)) setTimeout(check, 2500); });
 })();
 </script>
 </body>
