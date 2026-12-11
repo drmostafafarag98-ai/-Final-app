@@ -42,7 +42,7 @@ function saveNotif(d) {
         const db = r.result;
         try {
           const tx = db.transaction('items', 'readwrite');
-          tx.objectStore('items').add({ title: String(d.title || ''), body: String(d.body || ''), at: Date.now() });
+          tx.objectStore('items').add({ title: String(d.title || ''), body: String(d.body || ''), clinic: String(d.clinic || ''), at: Date.now() });
           tx.oncomplete = () => { db.close(); resolve(); };
           tx.onerror = () => { db.close(); resolve(); };
         } catch (e) { db.close(); resolve(); }

@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
     if (b.action === "subscribe") {
       const s = b.subscription;
       if (!b.clinic || !b.email || !s || !s.endpoint) return json({ error: "bad request" }, 400);
-      await fetch(`${URL_}/rest/v1/push_subscriptions`, { method: "POST", headers: { ...H, Prefer: "resolution=merge-duplicates" },
+      await fetch(`${URL_}/rest/v1/push_subscriptions?on_conflict=endpoint,clinic`, { method: "POST", headers: { ...H, Prefer: "resolution=merge-duplicates" },
         body: JSON.stringify({ endpoint: s.endpoint, clinic: String(b.clinic), email: String(b.email).toLowerCase(), subscription: s, fail_count: 0 }) });
       return json({ ok: true });
     }
@@ -58,16 +58,20 @@ Deno.serve(async (req) => {
       if (!Array.isArray(subs) || subs.length === 0) { await logIt(0, 0); return json({ ok: true, sent: 0 }); }
       const v = await vapid();
       webpush.setVapidDetails("mailto:support@musaedapp.com", v.pub, v.priv);
-      const payload = JSON.stringify({ title: b.title || "Musaed", body: b.body || "", tag: b.tag || "musaed-appointment" });
+      // Each clinic is told apart: its name goes in front of the title and its code travels with the push
+      // (the app's bell only lists alerts of the clinic that is open). Names live in support_config "clinic:<id>".
+      let cname = "", ccode = "";
+      try { const c = JSON.parse((await cfg("clinic:" + b.clinic)) || "{}"); cname = c.name || ""; ccode = c.code || ""; } catch (_) {}
+      const payload = JSON.stringify({ title: (cname ? cname + " — " : "") + (b.title || "Musaed"), body: b.body || "", tag: b.tag || "musaed-appointment", clinic: ccode });
       let sent = 0;
       await Promise.all(subs.map(async (row: any) => {
         try {
           await webpush.sendNotification(row.subscription, payload, { TTL: 3600 });
           sent++;
-          await fetch(`${URL_}/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(row.endpoint)}`, { method: "PATCH", headers: H, body: JSON.stringify({ last_ok_at: new Date().toISOString(), fail_count: 0 }) });
+          await fetch(`${URL_}/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(row.endpoint)}&clinic=eq.${encodeURIComponent(b.clinic)}`, { method: "PATCH", headers: H, body: JSON.stringify({ last_ok_at: new Date().toISOString(), fail_count: 0 }) });
         } catch (e: any) {
           if (e && (e.statusCode === 404 || e.statusCode === 410))
-            await fetch(`${URL_}/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(row.endpoint)}`, { method: "DELETE", headers: H });
+            await fetch(`${URL_}/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(row.endpoint)}&clinic=eq.${encodeURIComponent(b.clinic)}`, { method: "DELETE", headers: H });
         }
       }));
       await logIt(subs.length, sent);
