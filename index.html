@@ -15601,15 +15601,16 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   function idb(){ return new Promise(function(res){ try{ var r = indexedDB.open('musaed-notifs', 1);
     r.onupgradeneeded = function(){ r.result.createObjectStore('items', { keyPath:'id', autoIncrement:true }); };
     r.onsuccess = function(){ res(r.result); }; r.onerror = function(){ res(null); }; }catch(e){ res(null); } }); }
+  function myClinic(){ try{ return (localStorage.getItem('clinic_code') || 'EMPOWER').toUpperCase(); }catch(e){ return 'EMPOWER'; } }
   function readHistory(){ return idb().then(function(db){ if(!db) return []; return new Promise(function(res){
     var out = [], cut = Date.now() - 7*DAY;
     try{ var tx = db.transaction('items','readwrite'), st = tx.objectStore('items');
       st.openCursor().onsuccess = function(e){ var c = e.target.result; if(!c) return; if(c.value.at < cut) c.delete(); else out.push(c.value); c.continue(); };
-      tx.oncomplete = function(){ db.close(); out.sort(function(a,b){ return b.at - a.at; }); res(out.slice(0, 60)); };
+      tx.oncomplete = function(){ db.close(); var me = myClinic(); out = out.filter(function(x){ return (x.clinic || 'EMPOWER') === me; }); out.sort(function(a,b){ return b.at - a.at; }); res(out.slice(0, 60)); };
       tx.onerror = function(){ db.close(); res(out); };
     }catch(e){ db.close(); res([]); } }); }); }
   function addHistory(title, body){ return idb().then(function(db){ if(!db) return; try{ var tx = db.transaction('items','readwrite');
-    tx.objectStore('items').add({ title:String(title||''), body:String(body||''), at:Date.now() }); tx.oncomplete = function(){ db.close(); refresh(); };
+    tx.objectStore('items').add({ title:String(title||''), body:String(body||''), clinic:myClinic(), at:Date.now() }); tx.oncomplete = function(){ db.close(); refresh(); };
   }catch(e){ db.close(); } }); }
   function clearHistory(){ return idb().then(function(db){ if(!db) return; try{ var tx = db.transaction('items','readwrite'); tx.objectStore('items').clear(); tx.oncomplete = function(){ db.close(); refresh(); render(); }; }catch(e){ db.close(); } }); }
 

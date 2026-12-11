@@ -10,6 +10,11 @@ import webpush from "npm:web-push@3.6.7";
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const H = { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" };
+// clinic id (host of the clinic's Supabase) -> clinic code used by the app. Add new clinics here.
+const CLINIC_CODES: Record<string, string> = {
+  "nhqbmjobtmwbniebajna.supabase.co": "EMPOWER",
+  "lplfnlncuydsuxornvrc.supabase.co": "PHYSIOHUB",
+};
 const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
 
 async function cfg(key: string): Promise<string | null> {
@@ -58,7 +63,7 @@ Deno.serve(async (req) => {
       if (!Array.isArray(subs) || subs.length === 0) { await logIt(0, 0); return json({ ok: true, sent: 0 }); }
       const v = await vapid();
       webpush.setVapidDetails("mailto:support@musaedapp.com", v.pub, v.priv);
-      const payload = JSON.stringify({ title: b.title || "Musaed", body: b.body || "", tag: b.tag || "musaed-appointment" });
+      const payload = JSON.stringify({ title: b.title || "Musaed", body: b.body || "", tag: b.tag || "musaed-appointment", clinic: CLINIC_CODES[String(b.clinic)] || "" }); // clinic code lets the app keep each clinic's bell list separate
       let sent = 0;
       await Promise.all(subs.map(async (row: any) => {
         try {
