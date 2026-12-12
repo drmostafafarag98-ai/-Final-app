@@ -16346,72 +16346,155 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
 })();
 </script>
 <script id="planBanner">
-// Free-trial / renewal banner at the top of the calendar, for the clinic OWNER only.
-// Set per clinic in clinics.json: "plan": { "trialStart": "YYYY-MM-DD", "trialDays": 14, "paidUntil": "YYYY-MM-DD" or null }.
-// It never blocks the app; it only shows a countdown and a reminder to pay.
+// Free-trial / renewal pill in the header, for the clinic OWNER only (tap it for the details).
+// Per clinic in clinics.json: "plan": { "trialStart": "YYYY-MM-DD", "trialDays": 14, "paidUntil": "YYYY-MM-DD" or null }.
+// It never blocks the app.
+// Also: the app owner's hidden "Musaed clinics" page: press and hold the مُسَاعِد logo for 2 seconds.
+// It opens only for one account, recognised by the SHA-256 of its email (the email itself is not in the code).
 (function(){
+  var ADMIN_EMAIL_SHA256 = 'c191c337df8f44a211944241e16bcfdf2c4048ff9e802b86bd6ab5b12b7c0f96';
   function ar(){ try{ return typeof appLang !== 'undefined' && appLang === 'ar'; }catch(e){ return false; } }
   function T(en, a){ return ar() ? a : en; }
-  function isOwner(){ try{ return !!(signedInDoctor && signedInDoctor.role === 'owner'); }catch(e){ return false; } }
+  function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function doc(){ try{ return signedInDoctor || null; }catch(e){ return null; } }
+  function isOwner(){ var d = doc(); return !!(d && d.role === 'owner'); }
   function code(){ try{ return (localStorage.getItem('clinic_code') || '').toUpperCase(); }catch(e){ return ''; } }
   function today(){ return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }); }
+  function okDate(d){ return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d); }
   function addDays(d, n){ var x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
   function diff(a, b){ return Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 86400000); }
   function nice(d){ var x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString(ar() ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }); }
-  var plan = null, loaded = false;
-  function box(){
-    var b = document.getElementById('planBannerBox');
+  var TONES = { green: ['#e3f1ec', '#b7dacd', '#1f5c56'], amber: ['#fff3dc', '#e8c77a', '#7a4a0c'], red: ['#fde8e6', '#e7a19b', '#8f1d14'], grey: ['#eef0ee', '#d9dcd9', '#4d5b57'] };
+
+  // Where a clinic stands today. Returns null when there is nothing to show.
+  function statusOf(plan){
+    if(!plan) return null;
+    var t = today();
+    if(okDate(plan.paidUntil)){
+      var left = diff(t, plan.paidUntil);
+      if(left > 3) return { tone: 'grey', quiet: true, short: T('Paid', 'مدفوع'), title: T('Subscription paid', 'الاشتراك مدفوع'), body: T('Next renewal on ' + nice(plan.paidUntil) + '.', 'التجديد الجاي يوم ' + nice(plan.paidUntil) + '.'), due: plan.paidUntil, days: left };
+      if(left >= 0) return { tone: 'amber', short: left === 0 ? T('Renew today', 'التجديد النهارده') : T('Renew in ' + left + 'd', 'التجديد بعد ' + left + ' يوم'), title: T('Monthly renewal due on ' + nice(plan.paidUntil), 'ميعاد تجديد الاشتراك الشهري يوم ' + nice(plan.paidUntil)), body: T('Please pay your monthly subscription to keep everything running.', 'من فضلك ادفع الاشتراك الشهري عشان كل حاجة تفضل شغالة.'), due: plan.paidUntil, days: left };
+      return { tone: 'red', short: T('Renewal overdue', 'التجديد متأخر'), title: T('Monthly renewal overdue', 'ميعاد تجديد الاشتراك عدّى'), body: T('It was due on ' + nice(plan.paidUntil) + '. Please pay your monthly subscription.', 'كان يوم ' + nice(plan.paidUntil) + '. من فضلك ادفع الاشتراك الشهري.'), due: plan.paidUntil, days: left };
+    }
+    if(!okDate(plan.trialStart)) return null;
+    var n = Number(plan.trialDays) || 14, end = addDays(plan.trialStart, n), rem = diff(t, end);
+    if(rem > n) return null;
+    if(rem > 0) return { tone: rem <= 3 ? 'amber' : 'green', trial: true, pct: Math.round((n - rem) / n * 100), short: rem === 1 ? T('Last free day', 'آخر يوم مجاني') : T(rem + ' days left', 'فاضل ' + rem + ' يوم'),
+      title: T('Free trial started on ' + nice(plan.trialStart), 'التجربة المجانية بدأت يوم ' + nice(plan.trialStart)),
+      body: T('Last free day: ' + nice(addDays(end, -1)) + '. The monthly subscription starts on ' + nice(end) + '.', 'آخر يوم مجاني ' + nice(addDays(end, -1)) + '، والاشتراك الشهري يبدأ يوم ' + nice(end) + '.'), due: end, days: rem };
+    return { tone: 'red', short: T('Trial ended · Pay', 'التجربة خلصت · ادفع'), title: T('Your free trial has ended', 'التجربة المجانية خلصت'), body: T('You need to pay for your monthly renewal to keep using Musaed. Thank you!', 'محتاج تدفع الاشتراك الشهري عشان تكمّل استخدام مُسَاعِد. شكراً!'), due: end, days: rem };
+  }
+
+  // ---- the pill ----
+  var clinics = null, loadedAt = 0;
+  async function loadClinics(force){
+    if(clinics && !force && Date.now() - loadedAt < 10 * 60 * 1000) return clinics;
+    try{ var r = await fetch('clinics.json?' + Date.now(), { cache: 'no-store' }); var j = await r.json(); clinics = j.clinics || {}; loadedAt = Date.now(); }catch(e){}
+    return clinics || {};
+  }
+  function pill(){
+    var b = document.getElementById('planPill');
     if(!b){
-      var cal = document.getElementById('calendarView'); if(!cal) return null;
-      b = document.createElement('div'); b.id = 'planBannerBox'; b.style.display = 'none';
-      cal.insertBefore(b, cal.firstChild);
+      var head = document.querySelector('header'); if(!head) return null;
+      b = document.createElement('button'); b.type = 'button'; b.id = 'planPill';
+      var drawer = document.getElementById('adminDrawerToggleBtn');
+      head.insertBefore(b, drawer || null);
+      b.addEventListener('click', openSheet);
     }
     return b;
   }
-  function show(html, tone){
-    var b = box(); if(!b) return;
-    var c = tone === 'red' ? ['#fdecea', '#e7a19b', '#8f1d14'] : tone === 'amber' ? ['#fff7e6', '#e8c77a', '#7a4a0c'] : ['#e9f5f1', '#9fd0c2', '#1f5c56'];
-    b.style.cssText = 'display:block;background:' + c[0] + ';border:1px solid ' + c[1] + ';color:' + c[2] + ';border-radius:14px;padding:10px 14px;margin-bottom:12px;font-size:.86rem;line-height:1.5;';
-    b.innerHTML = html;
+  var current = null;
+  function hidePill(){ var b = document.getElementById('planPill'); if(b) b.style.cssText = 'display:none !important;'; var d = document.getElementById('adminDrawerToggleBtn'); if(d) d.style.marginLeft = 'auto'; }
+  function renderPill(st){
+    current = st;
+    if(!st || st.quiet || !isOwner()){ hidePill(); return; }
+    var b = pill(); if(!b) return;
+    var c = TONES[st.tone];
+    b.style.cssText = 'display:inline-flex !important;align-items:center;gap:5px;margin-left:auto !important;background:' + c[0] + ' !important;color:' + c[2] + ' !important;border:1px solid ' + c[1] + ' !important;border-radius:999px !important;padding:4px 10px !important;font-size:12px;font-weight:600;line-height:1.2;min-height:0 !important;min-width:0 !important;height:28px;white-space:nowrap;cursor:pointer;flex-shrink:0;';
+    b.innerHTML = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>' + esc(st.short);
+    b.setAttribute('aria-label', st.title);
+    var d = document.getElementById('adminDrawerToggleBtn'); if(d) d.style.marginLeft = '8px';
   }
-  function hide(){ var b = box(); if(b){ b.style.display = 'none'; b.innerHTML = ''; } }
-  function render(){
-    if(!plan || !isOwner()){ hide(); return; }
-    var t = today();
-    var paid = plan.paidUntil && /^\d{4}-\d{2}-\d{2}$/.test(plan.paidUntil) ? plan.paidUntil : null;
-    if(paid){
-      var left = diff(t, paid);
-      if(left > 3){ hide(); return; }
-      if(left >= 0) show('🔔 <b>' + T('Your monthly renewal is due on ' + nice(paid), 'ميعاد تجديد الاشتراك الشهري يوم ' + nice(paid)) + '</b><br>' + T('Please pay your monthly subscription to keep everything running.', 'من فضلك ادفع الاشتراك الشهري عشان كل حاجة تفضل شغالة.'), 'amber');
-      else show('⚠️ <b>' + T('Your monthly renewal is overdue', 'ميعاد تجديد الاشتراك الشهري عدّى') + '</b><br>' + T('It was due on ' + nice(paid) + '. Please pay your monthly subscription.', 'كان يوم ' + nice(paid) + '. من فضلك ادفع الاشتراك الشهري.'), 'red');
-      return;
+  function sheetShell(id, inner){
+    var o = document.getElementById(id);
+    if(!o){
+      o = document.createElement('div'); o.id = id;
+      o.addEventListener('click', function(e){ if(e.target === o) o.style.display = 'none'; });
+      document.body.appendChild(o);
     }
-    if(!plan.trialStart || !/^\d{4}-\d{2}-\d{2}$/.test(plan.trialStart)){ hide(); return; }
-    var days = Number(plan.trialDays) || 14, end = addDays(plan.trialStart, days), rem = diff(t, end);
-    if(rem > days){ hide(); return; } // not started yet
-    if(rem > 0){
-      var pct = Math.max(0, Math.min(100, Math.round((days - rem) / days * 100)));
-      var weeks = days % 7 === 0 ? (days / 7) : 0;
-      var lbl = weeks ? T(weeks + '-week free trial', 'التجربة المجانية (' + (weeks === 2 ? 'أسبوعين' : weeks + ' أسابيع') + ')') : T(days + '-day free trial', 'التجربة المجانية (' + days + ' يوم)');
-      show('🎁 <b>' + T('Your ' + lbl + ' started on ' + nice(plan.trialStart), lbl + ' بدأت يوم ' + nice(plan.trialStart)) + '</b>'
-        + '<div style="display:flex;align-items:center;gap:10px;margin-top:6px;"><div style="flex:1;height:8px;background:rgba(0,0,0,.08);border-radius:99px;overflow:hidden;"><div style="width:' + pct + '%;height:100%;background:currentColor;border-radius:99px;"></div></div>'
-        + '<b style="white-space:nowrap;">' + (rem === 1 ? T('Last day', 'آخر يوم') : T(rem + ' days left', 'فاضل ' + rem + ' يوم')) + '</b></div>'
-        + '<div style="font-size:.76rem;opacity:.85;margin-top:4px;">' + T('Last free day: ' + nice(addDays(end, -1)) + '. The monthly subscription starts on ' + nice(end) + '.', 'آخر يوم مجاني ' + nice(addDays(end, -1)) + '، والاشتراك الشهري يبدأ يوم ' + nice(end) + '.') + '</div>', rem <= 3 ? 'amber' : 'green');
-      return;
-    }
-    show('⏰ <b>' + T('Your free trial has ended', 'التجربة المجانية خلصت') + '</b><br>' + T('You need to pay for your monthly renewal to keep using Musaed. Thank you!', 'محتاج تدفع الاشتراك الشهري عشان تكمّل استخدام مُسَاعِد. شكراً!'), 'red');
+    o.style.cssText = 'display:flex;position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.4);align-items:flex-start;justify-content:center;padding:70px 14px 14px;';
+    o.innerHTML = '<div style="background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.2);width:100%;max-width:420px;max-height:calc(100vh - 90px);overflow:auto;color:#1c2a28;font-size:.88rem;line-height:1.5;">' + inner + '</div>';
+    var x = o.querySelector('[data-close]'); if(x) x.onclick = function(){ o.style.display = 'none'; };
+    return o;
   }
-  async function load(){
-    if(!isOwner()){ hide(); return; }
-    if(!loaded){
-      loaded = true;
-      try{ var r = await fetch('clinics.json?' + Date.now(), { cache: 'no-store' }); var j = await r.json(); var c = (j.clinics || {})[code()]; plan = (c && c.plan) || null; }catch(e){ loaded = false; }
-    }
-    render();
+  function closeBtn(){ return '<button type="button" data-close aria-label="Close" style="width:34px;height:34px;border-radius:50%;border:0;background:#1f5c56;color:#fff;font-size:15px;cursor:pointer;flex-shrink:0;">✕</button>'; }
+  function openSheet(){
+    var st = current; if(!st) return;
+    var c = TONES[st.tone];
+    sheetShell('planSheet', '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid #eee;"><b>' + T('Subscription', 'الاشتراك') + '</b>' + closeBtn() + '</div>'
+      + '<div style="padding:14px 16px;">'
+      + '<div style="font-weight:700;color:' + c[2] + ';">' + esc(st.title) + '</div>'
+      + (st.trial ? '<div style="display:flex;align-items:center;gap:10px;margin:8px 0;"><div style="flex:1;height:8px;background:#eee;border-radius:99px;overflow:hidden;"><div style="width:' + st.pct + '%;height:100%;background:' + c[2] + ';"></div></div><b style="white-space:nowrap;color:' + c[2] + ';">' + esc(st.short) + '</b></div>' : '')
+      + '<div style="color:#4d5b57;margin-top:4px;">' + esc(st.body) + '</div></div>');
   }
-  var tries = 0, iv = setInterval(function(){ tries++; if(isOwner() || tries > 60){ clearInterval(iv); load(); } }, 2000);
-  document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible'){ loaded = false; load(); } });
-  window.refreshPlanBanner = function(){ loaded = false; load(); };
+  async function refresh(force){
+    if(!isOwner()){ hidePill(); return; }
+    var all = await loadClinics(force);
+    var c = all[code()];
+    renderPill(statusOf(c && c.plan));
+  }
+
+  // ---- hidden clinics page (app owner only) ----
+  async function isAdmin(){
+    var d = doc(); if(!d || !d.email || !(window.crypto && crypto.subtle)) return false;
+    try{
+      var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(d.email).trim().toLowerCase()));
+      var hex = Array.prototype.map.call(new Uint8Array(buf), function(b){ return ('0' + b.toString(16)).slice(-2); }).join('');
+      return hex === ADMIN_EMAIL_SHA256;
+    }catch(e){ return false; }
+  }
+  async function openClinics(){
+    if(!(await isAdmin())) return;
+    var all = await loadClinics(true), codes = Object.keys(all);
+    var onTrial = 0, toCollect = 0, cards = '';
+    codes.forEach(function(k){
+      var c = all[k] || {}, st = statusOf(c.plan), badge, extra = '';
+      if(k === 'EMPOWER'){ badge = ['grey', T('Your clinic', 'عيادتك')]; extra = T('Not billed.', 'من غير اشتراك.'); }
+      else if(!c.plan){ badge = ['grey', T('No dates yet', 'مفيش تواريخ')]; extra = T('Tell Claude its start date to track it.', 'قول لـ Claude تاريخ بدايتها عشان تتتابع.'); }
+      else if(!st){ badge = ['grey', T('Not started', 'لسه ما بدأتش')]; }
+      else{
+        if(st.trial) onTrial++;
+        if(st.tone === 'red' || (st.tone === 'amber' && !st.trial)) toCollect++;
+        badge = [st.tone, st.trial ? T('Free trial', 'تجربة مجانية') : (st.tone === 'red' ? T('To collect', 'لازم تتحصّل') : (st.quiet ? T('Paid', 'مدفوع') : T('Due soon', 'قرّب ميعادها')))];
+        extra = (st.trial ? '<div style="height:6px;background:#eee;border-radius:99px;overflow:hidden;margin:6px 0;"><div style="width:' + st.pct + '%;height:100%;background:' + TONES[st.tone][2] + ';"></div></div>' : '')
+          + '<div style="display:flex;justify-content:space-between;gap:8px;font-size:.78rem;color:#4d5b57;"><span>' + (okDate(c.plan.trialStart) ? T('Started ', 'بدأت ') + esc(nice(c.plan.trialStart)) : '') + '</span><b style="color:#1c2a28;">' + esc(st.short) + ' · ' + T('due ', 'الدفع ') + esc(nice(st.due)) + '</b></div>';
+      }
+      var t = TONES[badge[0]];
+      cards += '<div style="border:1px solid #e2ddd1;border-radius:14px;padding:10px 12px;margin-bottom:8px;">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><b>' + esc(c.name || k) + '</b><span style="background:' + t[0] + ';color:' + t[2] + ';border:1px solid ' + t[1] + ';border-radius:999px;padding:1px 9px;font-size:.72rem;font-weight:600;white-space:nowrap;">' + esc(badge[1]) + '</span></div>'
+        + (extra ? '<div style="font-size:.8rem;color:#4d5b57;margin-top:4px;">' + extra + '</div>' : '') + '</div>';
+    });
+    function stat(lbl, n, red){ return '<div style="flex:1;border:1px solid #e2ddd1;border-radius:12px;padding:6px 10px;"><div style="font-size:.7rem;color:#5b6863;">' + lbl + '</div><div style="font-size:1.2rem;font-weight:700;' + (red && n ? 'color:#8f1d14;' : '') + '">' + n + '</div></div>'; }
+    sheetShell('clinicsAdminSheet', '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid #eee;"><b>' + T('Musaed clinics', 'عيادات مُسَاعِد') + '</b>' + closeBtn() + '</div>'
+      + '<div style="padding:12px 16px;"><div style="display:flex;gap:8px;margin-bottom:12px;">' + stat(T('Clinics', 'العيادات'), codes.length) + stat(T('On trial', 'في التجربة'), onTrial) + stat(T('To collect', 'تتحصّل'), toCollect, true) + '</div>' + cards
+      + '<div style="font-size:.74rem;color:#8a938e;margin-top:6px;">' + T('A clinic paid? Tell Claude and its next date gets set.', 'عيادة دفعت؟ قول لـ Claude وهو يظبط ميعادها الجاي.') + '</div></div>');
+  }
+  function wireLogo(){
+    var logo = document.querySelector('header h1.logo-shimmer'); if(!logo || logo._hold) return;
+    logo._hold = true;
+    logo.style.webkitTouchCallout = 'none'; logo.style.userSelect = 'none'; logo.style.webkitUserSelect = 'none';
+    var timer = null;
+    function start(){ clearTimeout(timer); timer = setTimeout(function(){ timer = null; openClinics(); }, 2000); }
+    function stop(){ clearTimeout(timer); timer = null; }
+    logo.addEventListener('touchstart', start, { passive: true });
+    logo.addEventListener('mousedown', start);
+    ['touchend', 'touchmove', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function(ev){ logo.addEventListener(ev, stop, { passive: true }); });
+    logo.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+  }
+
+  var tries = 0, iv = setInterval(function(){ tries++; wireLogo(); if(doc() || tries > 60){ clearInterval(iv); refresh(true); } }, 2000);
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') refresh(true); });
+  window.refreshPlanBanner = function(){ refresh(true); };
 })();
 </script>
 </body>
