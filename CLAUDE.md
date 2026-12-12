@@ -22,10 +22,14 @@
 - `demo.html` is a separate demo copy with fake data; it is not kept in sync with `index.html`.
 
 ## Clinic subscriptions (billing)
-Monthly; the owner collects one month after the start date, then monthly on the same day.
-| Clinic code | Started using the app | First payment due |
-|---|---|---|
-| PHYSIOHUB (Physio Hub) | 2026-12-12 | 2027-01-12 |
+Monthly, after a free trial. Per clinic in `clinics.json` -> `plan`:
+`{ "trialStart": "YYYY-MM-DD", "trialDays": 14, "paidUntil": null }`. The `#planBanner` script shows the
+clinic OWNER only (not doctors/secretaries) a banner at the top of the calendar: trial countdown, then
+"free trial ended — pay", and once `paidUntil` is set: a renewal reminder 3 days before it and "overdue"
+after it. It never locks the app. When the owner says a clinic paid, set `paidUntil` to the next due date.
+| Clinic code | Trial started | Trial days | First payment due |
+|---|---|---|---|
+| PHYSIOHUB (Physio Hub) | 2026-12-12 | 14 | 2026-12-26 |
 
 ## New clinic checklist / clinic data access
 - Claude has NO access to any clinic's Supabase (owner's decision, also to keep the owner's own

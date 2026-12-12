@@ -6,7 +6,12 @@
     },
     "PHYSIOHUB": {
       "name": "Physio Hub",
-      "backend": "https://physiohub.musaedapp.com"
+      "backend": "https://physiohub.musaedapp.com",
+      "plan": {
+        "trialStart": "2026-12-12",
+        "trialDays": 14,
+        "paidUntil": null
+      }
     },
     "RECORRECT": {
       "name": "ReCorrect Physiotherapy Clinic",
