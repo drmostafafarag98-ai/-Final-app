@@ -24,9 +24,11 @@
 ## Clinic subscriptions (billing)
 Monthly, after a free trial. Per clinic in `clinics.json` -> `plan`:
 `{ "trialStart": "YYYY-MM-DD", "trialDays": 14, "paidUntil": null }`. The `#planBanner` script shows the
-clinic OWNER only (not doctors/secretaries) a banner at the top of the calendar: trial countdown, then
-"free trial ended — pay", and once `paidUntil` is set: a renewal reminder 3 days before it and "overdue"
-after it. It never locks the app. When the owner says a clinic paid, set `paidUntil` to the next due date.
+clinic OWNER only (not doctors/secretaries) a small pill in the header ("13 days left"; tap = details):
+trial countdown, then "Trial ended · Pay", and once `paidUntil` is set: renewal reminder 3 days before it and
+"overdue" after it. It never locks the app. When the owner says a clinic paid, set `paidUntil` to the next due date.
+Hidden "Musaed clinics" page (all clinics' trial/payment status): press and hold the مُسَاعِد logo 2 s. It opens
+only for the app owner's account (SHA-256 of their email in `ADMIN_EMAIL_SHA256`; never put the email in the code).
 | Clinic code | Trial started | Trial days | First payment due |
 |---|---|---|---|
 | PHYSIOHUB (Physio Hub) | 2026-12-12 | 14 | 2026-12-26 |
