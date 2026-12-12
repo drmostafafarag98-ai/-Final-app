@@ -5270,7 +5270,7 @@ function renderDoctorPatientsGrid(){
       e.stopPropagation();
       startFollowupForPatient(btn.getAttribute('data-patient'));
       el('doctorPatientsGridOverlay').style.display = 'none';
-      el('noteExpandOverlay').style.display = 'none';
+      noteExpandFlushSave(); el('noteExpandOverlay').style.display = 'none';
       switchMainView('documentation');
     });
   });
@@ -5302,6 +5302,7 @@ let noteExpandSummaryError = '';
 function openNoteExpand(patientName, latestId, opts){
   opts = opts || {};
   if(noteMicRecorder) cancelNoteExpandMic();
+  noteExpandFlushSave();
   noteExpandActiveTabIndex = -1;
   noteExpandCurrentPatient = patientName;
   noteExpandCurrentLatestId = latestId;
@@ -5395,6 +5396,7 @@ function switchNoteExpandTab(index){
     el('noteExpandTabStatus').textContent = 'Stop the recording first.';
     return;
   }
+  noteExpandFlushSave();
   const leaving = noteExpandTabs[noteExpandActiveTabIndex];
   if(leaving && leaving.type === 'new') leaving.draftText = el('noteExpandTextarea').value;
   noteExpandActiveTabIndex = index;
@@ -5436,14 +5438,58 @@ function switchNoteExpandTab(index){
   }
 }
 
-async function saveCurrentNoteExpandTab(){
+// Saving the notes popup. Edits are saved automatically ~2 s after typing stops,
+// and right away when switching tabs, closing the popup or leaving the app,
+// so nothing is lost if the doctor forgets to press Save.
+let noteExpandAutoTimer = null;
+let noteExpandSaveChain = Promise.resolve();
+function noteExpandQueueSave(tab, text, auto){
+  noteExpandSaveChain = noteExpandSaveChain.then(()=> noteExpandSaveTab(tab, text, auto)).catch(e=> console.error(e));
+  return noteExpandSaveChain;
+}
+function noteExpandScheduleAutoSave(){
+  if(noteExpandAutoTimer) clearTimeout(noteExpandAutoTimer);
+  noteExpandAutoTimer = setTimeout(()=>{
+    noteExpandAutoTimer = null;
+    const tab = noteExpandTabs[noteExpandActiveTabIndex];
+    if(tab && (tab.type === 'session' || tab.type === 'new')) noteExpandQueueSave(tab, el('noteExpandTextarea').value, true);
+  }, 2000);
+}
+// Save now if there are typed changes waiting for the timer.
+function noteExpandFlushSave(){
+  if(!noteExpandAutoTimer) return;
+  clearTimeout(noteExpandAutoTimer);
+  noteExpandAutoTimer = null;
   const tab = noteExpandTabs[noteExpandActiveTabIndex];
-  if(tab && tab.type === 'new') return saveNewNoteExpandSession(tab);
-  if(!tab || tab.type !== 'session') return;
+  if(tab && (tab.type === 'session' || tab.type === 'new')) noteExpandQueueSave(tab, el('noteExpandTextarea').value, true);
+}
+function noteExpandCancelAutoSave(){ if(noteExpandAutoTimer){ clearTimeout(noteExpandAutoTimer); noteExpandAutoTimer = null; } }
+function noteExpandStatusFor(tab, msg){
+  if(noteExpandTabs[noteExpandActiveTabIndex] === tab) el('noteExpandTabStatus').textContent = msg;
+}
+
+async function saveCurrentNoteExpandTab(){
+  noteExpandCancelAutoSave();
+  const tab = noteExpandTabs[noteExpandActiveTabIndex];
+  if(!tab || (tab.type !== 'session' && tab.type !== 'new')) return;
+  return noteExpandQueueSave(tab, el('noteExpandTextarea').value, false);
+}
+
+async function noteExpandSaveTab(tab, text, auto){
+  if(!tab) return;
+  // A draft that was already turned into a real session: save into that session.
+  if(tab.type === 'new' && tab.savedAsId){
+    tab = noteExpandTabs.find(t=> t.type === 'session' && t.id === tab.savedAsId) || { type: 'session', id: tab.savedAsId };
+  }
+  if(tab.type === 'new') return saveNewNoteExpandSession(tab, text, auto);
+  if(tab.type !== 'session') return;
   const s = sessions[tab.id];
   if(!s) return;
-  const newText = el('noteExpandTextarea').value;
-  el('noteExpandTabStatus').textContent = 'Saving…';
+  const newText = text;
+  if(auto && newText === (s.note || '')) return;
+  s.note = newText; // so the full page shows the latest text even while saving
+  noteExpandStatusFor(tab, auto ? 'Saving automatically…' : 'Saving…');
+  try{ await localDB.set('session:' + tab.id, JSON.stringify(s)); }catch(e){ /* non-fatal */ }
   try{
     const res = await fetch(`${BACKEND_URL}/api/sessions`, {
       method: 'POST',
@@ -5458,13 +5504,11 @@ async function saveCurrentNoteExpandTab(){
       })
     });
     if(!res.ok) throw new Error(`Server error ${res.status}`);
-    s.note = newText;
-    try{ await localDB.set('session:' + tab.id, JSON.stringify(s)); }catch(e){ /* non-fatal */ }
-    el('noteExpandTabStatus').textContent = 'Saved.';
+    noteExpandStatusFor(tab, auto ? 'Saved automatically ✓' : 'Saved.');
     if(currentGridDoctorName) renderDoctorPatientsGrid();
   }catch(e){
     console.error(e);
-    el('noteExpandTabStatus').textContent = 'Could not save: ' + (e.message || e);
+    noteExpandStatusFor(tab, 'Could not save (kept on this phone) — ' + (e.message || e) + '. Press Save to try again.');
   }
 }
 
@@ -5474,16 +5518,15 @@ function noteExpandSessionLabel(id, i){
   return `Session ${i+1}${d ? ' · ' + d : ''}`;
 }
 
-async function saveNewNoteExpandSession(tab){
-  const text = el('noteExpandTextarea').value.trim();
+async function saveNewNoteExpandSession(tab, rawText, auto){
+  const text = String(rawText == null ? el('noteExpandTextarea').value : rawText).trim();
   if(!text){
-    el('noteExpandTabStatus').textContent = 'Write or record something first.';
+    if(!auto) noteExpandStatusFor(tab, 'Write or record something first.');
     return;
   }
   const id = newSessionId();
   const patientName = noteExpandCurrentPatient;
-  el('noteExpandTabStatus').textContent = 'Saving…';
-  el('noteExpandSaveBtn').disabled = true;
+  noteExpandStatusFor(tab, auto ? 'Saving automatically…' : 'Saving…');
   try{
     const res = await fetch(`${BACKEND_URL}/api/sessions`, {
       method: 'POST',
@@ -5502,21 +5545,28 @@ async function saveNewNoteExpandSession(tab){
     sessions[id] = data;
     try{ await localDB.set('session:' + id, JSON.stringify(data)); }catch(e){ /* non-fatal */ }
     // Turn the draft into a real session tab, and keep a fresh blank tab after it.
+    // The text box is left as it is, so typing can go on while this saves.
+    tab.savedAsId = id;
     const idx = noteExpandTabs.indexOf(tab);
-    const realCount = noteExpandTabs.filter(t=> t.type === 'session').length;
-    noteExpandTabs.splice(idx, 1,
-      { type: 'session', id, label: noteExpandSessionLabel(id, realCount) },
-      { type: 'new', date: todayStr(), sessionType: 'followup', draftText: '' });
-    noteExpandActiveTabIndex = -1;
-    switchNoteExpandTab(idx);
-    el('noteExpandTabStatus').textContent = 'Saved as a new session.';
+    if(idx >= 0){
+      const wasActive = noteExpandActiveTabIndex === idx;
+      const realCount = noteExpandTabs.filter(t=> t.type === 'session').length;
+      const sessionTab = { type: 'session', id, label: noteExpandSessionLabel(id, realCount) };
+      noteExpandTabs.splice(idx, 1, sessionTab,
+        { type: 'new', date: todayStr(), sessionType: 'followup', draftText: '' });
+      renderNoteExpandTabBar();
+      if(wasActive){
+        el('noteExpandDownloadPdfBtn').style.display = 'block';
+        el('noteExpandTabStatus').textContent = auto ? 'Saved automatically as a new session ✓' : 'Saved as a new session.';
+        // Anything typed while it was saving goes into the new session.
+        if(el('noteExpandTextarea').value.trim() !== text) noteExpandScheduleAutoSave();
+      }
+    }
     renderSessionList();
     if(currentGridDoctorName) renderDoctorPatientsGrid();
   }catch(e){
     console.error(e);
-    el('noteExpandTabStatus').textContent = 'Could not save: ' + (e.message || e);
-  }finally{
-    el('noteExpandSaveBtn').disabled = false;
+    noteExpandStatusFor(tab, 'Could not save — ' + (e.message || e) + '. Press Save to try again.');
   }
 }
 
@@ -6744,7 +6794,7 @@ async function deleteSessionFromCard(id){
       const errText = await res.text();
       throw new Error(`Server error ${res.status}: ${errText.slice(0,200)}`);
     }
-    el('noteExpandOverlay').style.display = 'none';
+    noteExpandCancelAutoSave(); el('noteExpandOverlay').style.display = 'none';
     delete sessions[id];
     renderSessionList();
     if(currentGridDoctorName) renderDoctorPatientsGrid();
@@ -13729,10 +13779,10 @@ el('doctorPatientsGridCloseBtn').addEventListener('click', ()=>{
 el('doctorGridSearchInput').addEventListener('input', renderDoctorPatientsGrid);
 el('noteExpandCloseBtn').addEventListener('click', ()=>{
   cancelNoteExpandMic();
-  el('noteExpandOverlay').style.display = 'none';
+  noteExpandFlushSave(); el('noteExpandOverlay').style.display = 'none';
 });
 el('noteExpandOverlay').addEventListener('click', (e)=>{
-  if(e.target.id === 'noteExpandOverlay'){ cancelNoteExpandMic(); el('noteExpandOverlay').style.display = 'none'; }
+  if(e.target.id === 'noteExpandOverlay'){ cancelNoteExpandMic(); noteExpandFlushSave(); el('noteExpandOverlay').style.display = 'none'; }
 });
 el('noteExpandMicBtn').addEventListener('click', toggleNoteExpandMic);
 el('noteExpandMicCancelBtn').addEventListener('click', cancelNoteExpandMic);
@@ -13746,7 +13796,7 @@ el('noteExpandGenerateBtn').addEventListener('click', ()=>{
   const tab = noteExpandTabs[noteExpandActiveTabIndex];
   const targetId = (tab && tab.type === 'session') ? tab.id : noteExpandCurrentLatestId;
   loadSession(targetId);
-  el('noteExpandOverlay').style.display = 'none';
+  noteExpandFlushSave(); el('noteExpandOverlay').style.display = 'none';
   el('doctorPatientsGridOverlay').style.display = 'none';
   switchMainView('documentation');
 });
@@ -13754,11 +13804,13 @@ el('noteExpandStartRecordingBtn').addEventListener('click', ()=>{
   const tab = noteExpandTabs[noteExpandActiveTabIndex];
   const targetId = (tab && tab.type === 'session') ? tab.id : noteExpandCurrentLatestId;
   loadSession(targetId);
-  el('noteExpandOverlay').style.display = 'none';
+  noteExpandFlushSave(); el('noteExpandOverlay').style.display = 'none';
   el('doctorPatientsGridOverlay').style.display = 'none';
   switchMainView('documentation');
 });
-el('noteExpandDeleteBtn').addEventListener('click', ()=>{
+el('noteExpandDeleteBtn').addEventListener('click', async ()=>{
+  noteExpandFlushSave();
+  await noteExpandSaveChain; // a draft may just have been saved as a session
   const tab = noteExpandTabs[noteExpandActiveTabIndex];
   if(tab && tab.type === 'new'){
     tab.draftText = '';
@@ -13770,6 +13822,16 @@ el('noteExpandDeleteBtn').addEventListener('click', ()=>{
   deleteSessionFromCard(targetId);
 });
 el('noteExpandSaveBtn').addEventListener('click', saveCurrentNoteExpandTab);
+el('noteExpandTextarea').addEventListener('input', ()=>{
+  const tab = noteExpandTabs[noteExpandActiveTabIndex];
+  if(!tab || (tab.type !== 'session' && tab.type !== 'new')) return;
+  if(tab.type === 'new') tab.draftText = el('noteExpandTextarea').value;
+  el('noteExpandTabStatus').textContent = 'Typing… saves automatically';
+  noteExpandScheduleAutoSave();
+});
+el('noteExpandTextarea').addEventListener('blur', noteExpandFlushSave);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'hidden') noteExpandFlushSave(); });
+window.addEventListener('pagehide', noteExpandFlushSave);
 el('noteExpandDownloadTxtBtn').addEventListener('click', downloadNoteExpandSummaryTxt);
 el('noteExpandDownloadPdfBtn').addEventListener('click', downloadNoteExpandSummaryPdf);
 el('noteExpandEditNameBtn').addEventListener('click', showNameEditBox);
@@ -13818,7 +13880,7 @@ el('noteExpandFollowupBtn').addEventListener('click', ()=>{
       el('noteText').value = carryText;
     }
   }
-  el('noteExpandOverlay').style.display = 'none';
+  noteExpandFlushSave(); el('noteExpandOverlay').style.display = 'none';
   el('doctorPatientsGridOverlay').style.display = 'none';
   switchMainView('documentation');
 });
