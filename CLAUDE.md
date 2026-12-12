@@ -21,6 +21,12 @@
   `branches` (opt-in) and `patientLink` (server: patient page + link in confirmations).
 - `demo.html` is a separate demo copy with fake data; it is not kept in sync with `index.html`.
 
+## Clinic subscriptions (billing)
+Monthly; the owner collects one month after the start date, then monthly on the same day.
+| Clinic code | Started using the app | First payment due |
+|---|---|---|
+| PHYSIOHUB (Physio Hub) | 2026-12-12 | 2027-01-12 |
+
 ## New clinic checklist / clinic data access
 - Claude has NO access to any clinic's Supabase (owner's decision, also to keep the owner's own
   Supabase free-plan quota for `musaed-support`). For clinic data problems, diagnose from the code
