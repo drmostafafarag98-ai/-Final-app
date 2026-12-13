@@ -1524,6 +1524,12 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
           <button type="button" class="ghost" id="applyReloadBtn" style="font-size:0.78rem;padding:7px 12px;">Refresh</button>
           <button type="button" class="ghost" id="applyCsvBtn" style="font-size:0.78rem;padding:7px 12px;">Copy list as CSV</button>
         </div>
+        <div style="background:var(--paper);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:0.8rem;color:#5b6863;">
+          <div style="font-weight:700;color:var(--ink);margin-bottom:6px;">📩 Interview invite on WhatsApp</div>
+          <label for="applyInviteDay" style="display:block;margin-bottom:4px;">Interview day (written in the message)</label>
+          <input type="text" id="applyInviteDay" placeholder="يوم التلات 15 ديسمبر" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:0.85rem;">
+          <div style="margin-top:6px;">Then press <b>Invite to interview</b> on each applicant. WhatsApp opens with the message ready — check it and press send.</div>
+        </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px;">
           <input type="text" id="applySearch" placeholder="Search name / phone / university" style="padding:8px;border:1px solid var(--line);border-radius:8px;font-size:0.82rem;">
           <input type="number" id="applyYearFrom" placeholder="Graduated from year" style="padding:8px;border:1px solid var(--line);border-radius:8px;font-size:0.82rem;">
@@ -4569,6 +4575,7 @@ async function loadApplicants(){
       ['applySearch','applyYearFrom','applyWorks','applyStatus','applyCommute','applyCommit'].forEach(id=>{ const n = el(id); if(n){ n.addEventListener('input', renderApplicants); n.addEventListener('change', renderApplicants); } });
       el('applyCopyLinkBtn').addEventListener('click', async ()=>{ const url = `${BACKEND_URL}/apply`; try{ await navigator.clipboard.writeText(url); el('applyCopyLinkBtn').textContent = 'Copied ✓'; }catch(e){ prompt('Copy this link:', url); } setTimeout(()=>{ el('applyCopyLinkBtn').textContent = 'Copy form link'; }, 2000); });
       el('applyReloadBtn').addEventListener('click', loadApplicants);
+      try{ const d = localStorage.getItem('applyInviteDay'); if(d && el('applyInviteDay')) el('applyInviteDay').value = d; }catch(e){}
       el('applyCsvBtn').addEventListener('click', async ()=>{
         const rows = applicantsFiltered();
         const q = v => '"' + String(v == null ? '' : v).replace(/"/g,'""') + '"';
@@ -4582,6 +4589,23 @@ async function loadApplicants(){
     summary.textContent = '';
     list.innerHTML = `<div style="font-size:0.8rem;color:var(--danger);">Could not load: ${escapeHtml(e.message || String(e))}</div>`;
   }
+}
+// Interview invite: remembered per applicant on this device only (just a reminder of who was messaged).
+function applyInviteSent(id){ try{ return !!localStorage.getItem('applyInvite:' + id); }catch(e){ return false; } }
+function applyInviteDay(){
+  const v = (el('applyInviteDay') && el('applyInviteDay').value || '').trim();
+  try{ if(v) localStorage.setItem('applyInviteDay', v); return v || localStorage.getItem('applyInviteDay') || ''; }catch(e){ return v; }
+}
+function applyInviteMessage(a){
+  const first = String(a.full_name || '').trim().split(/\s+/)[0] || '';
+  const clinic = (function(){ try{ return localStorage.getItem('clinic_name') || ''; }catch(e){ return ''; } })();
+  const day = applyInviteDay();
+  return `أهلاً د. ${first} 👋\n`
+    + `معاك ${clinic ? 'عيادة ' + clinic : 'العيادة'}. حضرتك كنت قدّمت معانا على التدريب قبل كده.\n\n`
+    + `لو لسه عندك اهتمام، عندنا إنترفيو أونلاين ${day || 'يوم التلات'}.\n`
+    + `لو اليوم ده مناسب لحضرتك، أكّد لنا عشان نحدد الميعاد بالظبط.\n`
+    + `ولو مش مناسب، يا ريت تعرّفنا.\n\n`
+    + `شكراً 🙏`;
 }
 function applicantsFiltered(){
   const q = (el('applySearch').value || '').trim().toLowerCase();
@@ -4620,6 +4644,7 @@ function renderApplicants(){
       ${a.availability ? `<div style="font-size:0.78rem;color:#5b6863;margin-top:2px;">Availability: ${escapeHtml(a.availability)}</div>` : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;">
         <a href="https://wa.me/${wa}" target="_blank" rel="noopener" style="font-size:0.78rem;">WhatsApp ${escapeHtml(a.phone)}</a>
+        <button type="button" class="ghost apply-invite" style="font-size:0.75rem;padding:5px 10px;">${applyInviteSent(a.id) ? '✓ Invite sent · send again' : '📩 Invite to interview'}</button>
         <button type="button" class="ghost apply-cv" style="font-size:0.75rem;padding:5px 10px;">Open CV</button>
         <select class="apply-status" style="font-size:0.75rem;padding:5px;border:1px solid var(--line);border-radius:6px;">${['new','shortlisted','interview','accepted','rejected'].map(s=> `<option value="${s}" ${s===st?'selected':''}>${s}</option>`).join('')}</select>
         <select class="apply-slot" style="font-size:0.75rem;padding:5px;border:1px solid var(--line);border-radius:6px;max-width:210px;"><option value="">Training slot: none</option>${TR_SLOTS.map(o=> `<option value="${o.v}" ${a.train_start && `${a.train_start}|${a.train_end}|${a.train_shift}`===o.v?'selected':''}>${o.l}</option>`).join('')}</select>
@@ -4646,6 +4671,13 @@ function renderApplicants(){
         window.open(j.url, '_blank', 'noopener');
       }catch(e){ alert('Could not open the CV: ' + (e.message || e)); }
       b.disabled = false;
+    });
+    card.querySelector('.apply-invite').addEventListener('click', ()=>{
+      const a = applicantsAll.find(x=> x.id === id); if(!a) return;
+      if(!applyInviteDay()){ alert('Write the interview day first (in the box above the list).'); el('applyInviteDay').focus(); return; }
+      try{ localStorage.setItem('applyInvite:' + id, new Date().toISOString()); }catch(e){}
+      card.querySelector('.apply-invite').textContent = '✓ Invite sent · send again';
+      location.href = waAppUrl(`https://wa.me/${normalizeEgyptPhoneForWhatsApp(a.phone)}?text=${encodeURIComponent(applyInviteMessage(a))}`);
     });
     card.querySelector('.apply-status').addEventListener('change', async e=>{ try{ await patch(id, { status: e.target.value }); }catch(er){ alert('Not saved: ' + er.message); } });
     card.querySelector('.apply-slot').addEventListener('change', async e=>{
