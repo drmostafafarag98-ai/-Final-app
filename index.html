@@ -1527,7 +1527,7 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
         <div style="background:var(--paper);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:0.8rem;color:#5b6863;">
           <div style="font-weight:700;color:var(--ink);margin-bottom:6px;">📩 Interview invite on WhatsApp</div>
           <label for="applyInviteDay" style="display:block;margin-bottom:4px;">Interview day (written in the message)</label>
-          <input type="text" id="applyInviteDay" placeholder="يوم التلات 15 ديسمبر" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:0.85rem;">
+          <input type="text" id="applyInviteDay" placeholder="on Tuesday, 15 December" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:0.85rem;">
           <div style="margin-top:6px;">Then press <b>Invite to interview</b> on each applicant. WhatsApp opens with the message ready — check it and press send.</div>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px;">
@@ -4600,12 +4600,12 @@ function applyInviteMessage(a){
   const first = String(a.full_name || '').trim().split(/\s+/)[0] || '';
   const clinic = (function(){ try{ return localStorage.getItem('clinic_name') || ''; }catch(e){ return ''; } })();
   const day = applyInviteDay();
-  return `أهلاً د. ${first} 👋\n`
-    + `معاك ${clinic ? 'عيادة ' + clinic : 'العيادة'}. حضرتك كنت قدّمت معانا على التدريب قبل كده.\n\n`
-    + `لو لسه عندك اهتمام، عندنا إنترفيو أونلاين ${day || 'يوم التلات'}.\n`
-    + `لو اليوم ده مناسب لحضرتك، أكّد لنا عشان نحدد الميعاد بالظبط.\n`
-    + `ولو مش مناسب، يا ريت تعرّفنا.\n\n`
-    + `شكراً 🙏`;
+  return `Hi Dr. ${first} 👋\n`
+    + `This is ${clinic || 'the clinic'}. You applied with us for the training program a while ago.\n\n`
+    + `If you are still interested, we are holding online interviews ${day || 'on Tuesday'}.\n`
+    + `If that day works for you, please confirm so we can set your exact time.\n`
+    + `If it does not suit you, please let us know.\n\n`
+    + `Thank you!`;
 }
 function applicantsFiltered(){
   const q = (el('applySearch').value || '').trim().toLowerCase();
