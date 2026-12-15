@@ -1843,6 +1843,7 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
         <div id="noteExpandTabBar" style="display:flex;overflow-x:auto;border-bottom:1px solid var(--line);flex-shrink:0;"></div>
         <div style="padding:12px 16px;flex:1;overflow-y:auto;display:flex;flex-direction:column;min-height:0;">
           <textarea id="noteExpandTextarea" style="flex:1;min-height:220px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.86rem;line-height:1.6;font-family:inherit;resize:vertical;"></textarea>
+          <button type="button" id="noteExpandDateBtn" style="display:none;margin-top:6px;background:#eef6f3;border:1px solid #cfe3dc;color:#12363a;border-radius:999px;padding:4px 12px;font-size:0.8rem;font-weight:600;cursor:pointer;"></button>
           <div id="noteExpandTabStatus" style="font-size:0.75rem;color:#8a938e;margin-top:6px;"></div>
           <div id="noteExpandImages" style="display:none;gap:8px;overflow-x:auto;margin-top:8px;padding-bottom:2px;flex-shrink:0;"></div>
           <div id="noteExpandMicStrip" style="display:none;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border-radius:999px;background:#fdecea;color:#b3261e;font-size:0.82rem;">
@@ -16527,6 +16528,75 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   var tries = 0, iv = setInterval(function(){ tries++; wireLogo(); if(doc() || tries > 60){ clearInterval(iv); refresh(true); } }, 2000);
   document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') refresh(true); });
   window.refreshPlanBanner = function(){ refresh(true); };
+})();
+</script>
+
+<script id="sessionDatePick">
+// Session date can be changed (e.g. documenting yesterday's visit today): in the notes popup
+// (📅 button above the status line) and on the documentation page (tap the date field).
+(function(){
+  const fmt = d => d.toLocaleDateString(undefined, {year:'numeric', month:'short', day:'numeric'});
+  const parse = str => { const d = new Date(str || ''); return isNaN(d) ? new Date() : d; };
+  const inFuture = d => { const t = new Date(); t.setHours(23,59,59,999); return d > t; };
+  function pick(current, done){
+    openDatePickerFor(parse(current), d=>{
+      if(inFuture(d)){ alert('A session date cannot be in the future.'); return; }
+      done(fmt(d));
+    });
+  }
+  // ---- notes popup ----
+  function activeTab(){ return noteExpandTabs[noteExpandActiveTabIndex]; }
+  function tabDate(tab){
+    if(!tab) return null;
+    if(tab.type === 'new' && !tab.savedAsId) return tab.date;
+    const id = tab.type === 'new' ? tab.savedAsId : tab.id;
+    return sessions[id] ? (sessions[id].date || '') : null;
+  }
+  function refreshBtn(){
+    const b = el('noteExpandDateBtn'); if(!b) return;
+    const tab = activeTab(); const d = tabDate(tab);
+    if(!tab || (tab.type !== 'new' && tab.type !== 'session') || d === null){ b.style.display = 'none'; return; }
+    b.textContent = '📅 ' + (d || 'No date') + ' · change';
+    b.style.display = 'inline-block';
+  }
+  const origRender = renderNoteExpandTabBar;
+  renderNoteExpandTabBar = function(){ const r = origRender.apply(this, arguments); try{ refreshBtn(); }catch(e){} return r; };
+  el('noteExpandDateBtn').addEventListener('click', ()=>{
+    if(noteMicRecorder){ el('noteExpandTabStatus').textContent = 'Stop the recording first.'; return; }
+    const tab = activeTab(); if(!tab) return;
+    pick(tabDate(tab), newDate=>{
+      if(tab.type === 'new' && !tab.savedAsId){
+        tab.date = newDate;
+        el('noteExpandTabStatus').textContent = `New session · ${newDate} — write or record, then Save`;
+        refreshBtn(); return;
+      }
+      const id = tab.type === 'new' ? tab.savedAsId : tab.id;
+      const s = sessions[id]; if(!s) return;
+      s.date = newDate;
+      const realIdx = noteExpandTabs.filter(t=> t.type === 'session').findIndex(t=> t.id === id);
+      const st = noteExpandTabs.find(t=> t.type === 'session' && t.id === id);
+      if(st && realIdx >= 0) st.label = noteExpandSessionLabel(id, realIdx);
+      renderNoteExpandTabBar();
+      noteExpandCancelAutoSave();
+      noteExpandQueueSave(st || { type:'session', id }, el('noteExpandTextarea').value, false)
+        .then(()=>{ el('noteExpandTabStatus').textContent = 'Date changed to ' + newDate + ' ✓'; renderSessionList(); });
+    });
+  });
+  // ---- documentation page ----
+  const inp = el('sessionDate');
+  if(inp){
+    inp.style.cursor = 'pointer';
+    inp.title = 'Tap to change the session date';
+    inp.addEventListener('click', ()=> pick(inp.value, newDate=>{
+      inp.value = newDate;
+      if(activeSessionId && sessions[activeSessionId]){
+        sessions[activeSessionId].date = newDate;
+        try{ saveSession(); }catch(e){}
+        try{ syncSessionToServerQuietly(); }catch(e){}
+      }
+      try{ renderSessionList(); }catch(e){}
+    }));
+  }
 })();
 </script>
 </body>
