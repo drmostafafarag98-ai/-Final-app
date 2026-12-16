@@ -1212,6 +1212,17 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
       <div class="section-title" id="statsRow_todayInline_label" style="margin-top:0;display:flex;align-items:center;gap:6px;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg> Today</div>
       <input type="text" id="statsInlineDatePicker" inputmode="none" style="padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:0.82rem;">
     </div>
+    <div id="inlineRangeBar" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+      <button type="button" class="ghost inlineRangeChip" data-r="day" style="padding:5px 12px;font-size:0.8rem;width:auto;">Day</button>
+      <button type="button" class="ghost inlineRangeChip" data-r="this" style="padding:5px 12px;font-size:0.8rem;width:auto;">This month</button>
+      <button type="button" class="ghost inlineRangeChip" data-r="last" style="padding:5px 12px;font-size:0.8rem;width:auto;">Last month</button>
+      <button type="button" class="ghost inlineRangeChip" data-r="custom" style="padding:5px 12px;font-size:0.8rem;width:auto;">Pick dates</button>
+      <div id="inlineRangeCustom" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;width:100%;">
+        <input type="text" id="inlineRangeFrom" inputmode="none" placeholder="From" style="flex:1;min-width:120px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:0.82rem;">
+        <span style="font-size:0.8rem;color:#5b6863;">to</span>
+        <input type="text" id="inlineRangeTo" inputmode="none" placeholder="To" style="flex:1;min-width:120px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:0.82rem;">
+      </div>
+    </div>
     <div class="dashboard-stats-row" id="statsRow_todayInline" style="margin-bottom:18px;"></div>
     </div></details>
 
@@ -7549,6 +7560,7 @@ function updateSignInStatusUI(){
     const canSeeDaily = canViewDashboard || signedInDoctor.role === 'secretary';
     el('statsRow_todayInline').style.display = canSeeDaily ? 'flex' : 'none';
     el('statsRow_todayInline_label').style.display = canSeeDaily ? 'block' : 'none';
+    if(el('inlineRangeBar')) el('inlineRangeBar').style.display = canSeeDaily ? 'flex' : 'none';
     if(!canViewDashboard && el('navDashboardBtn').classList.contains('active')){
       switchMainView('documentation');
     }
@@ -9328,12 +9340,34 @@ function refreshInlineStatsRow(){
   if(!isApproved()) return;
   if(!(signedInDoctor.role === 'owner' || signedInDoctor.can_view_dashboard || signedInDoctor.role === 'secretary')) return;
   const d = calSelectedDate;
-  const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0,0,0);
-  const dayEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23,59,59);
+  let dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0,0,0);
+  let dayEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23,59,59);
   const label = el('statsRow_todayInline_label');
   if(label){
     const isToday = sameDay(d, new Date());
     label.textContent = isToday ? '📊 Today' : `📊 ${d.toLocaleDateString(undefined, {weekday:'long', month:'short', day:'numeric'})}`;
+  }
+  // Range chips (Day / This month / Last month / Pick dates): a whole month or a span instead of one day.
+  const R = window.inlineRange || (window.inlineRange = { kind: 'day', from: '', to: '' });
+  document.querySelectorAll('.inlineRangeChip').forEach(b=>{
+    const on = b.dataset.r === R.kind;
+    b.style.background = on ? 'var(--maroon)' : ''; b.style.color = on ? '#fff' : ''; b.style.borderColor = on ? 'var(--maroon)' : '';
+  });
+  if(el('inlineRangeCustom')) el('inlineRangeCustom').style.display = R.kind === 'custom' ? 'flex' : 'none';
+  if(el('statsInlineDatePicker')) el('statsInlineDatePicker').style.display = R.kind === 'day' ? '' : 'none';
+  const fmtShort = x=> x.toLocaleDateString(undefined, {day:'numeric', month:'short'});
+  const now = new Date();
+  if(R.kind === 'this' || R.kind === 'last'){
+    const m0 = R.kind === 'this' ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(now.getFullYear(), now.getMonth()-1, 1);
+    dayStart = new Date(m0.getFullYear(), m0.getMonth(), 1, 0,0,0);
+    dayEnd = new Date(m0.getFullYear(), m0.getMonth()+1, 0, 23,59,59);
+    if(label) label.textContent = `📊 ${m0.toLocaleDateString(undefined, {month:'long', year:'numeric'})}`;
+  } else if(R.kind === 'custom'){
+    const parse = (v, end)=>{ if(!v) return null; const [y,m,dd] = v.split('-').map(Number); return end ? new Date(y, m-1, dd, 23,59,59) : new Date(y, m-1, dd, 0,0,0); };
+    const f = parse(R.from, false), t = parse(R.to, true);
+    if(!f || !t){ if(label) label.textContent = '📊 Pick both dates'; el('statsRow_todayInline').innerHTML = ''; return; }
+    dayStart = f; dayEnd = t;
+    if(label) label.textContent = `📊 ${fmtShort(f)} – ${fmtShort(t)}`;
   }
   const pad2 = n=> String(n).padStart(2,'0');
   el('statsInlineDatePicker').value = `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
@@ -13383,6 +13417,21 @@ function switchMainView(view){
 el('navCalendarBtn').addEventListener('click', ()=> switchMainView('calendar'));
 el('navDashboardBtn').addEventListener('click', ()=> switchMainView('dashboard'));
 el('navBookingBtn').addEventListener('click', ()=> switchMainView('booking'));
+document.addEventListener('click', e=>{
+  const b = e.target.closest && e.target.closest('.inlineRangeChip'); if(!b) return;
+  const R = window.inlineRange || (window.inlineRange = { kind: 'day', from: '', to: '' });
+  R.kind = b.dataset.r;
+  refreshInlineStatsRow();
+});
+['inlineRangeFrom','inlineRangeTo'].forEach(id=>{
+  if(!el(id)) return;
+  makeDateInputCustom(id);
+  el(id).addEventListener('change', ()=>{
+    const R = window.inlineRange || (window.inlineRange = { kind: 'custom', from: '', to: '' });
+    R.from = el('inlineRangeFrom').value; R.to = el('inlineRangeTo').value;
+    refreshInlineStatsRow();
+  });
+});
 el('statsInlineDatePicker').addEventListener('change', (e)=>{
   if(!e.target.value) return;
   const [y, m, d] = e.target.value.split('-').map(Number);
