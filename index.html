@@ -1546,6 +1546,17 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
       <div class="section-title collapsible-title" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg> Active packages <svg class="collapsible-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-left:auto;transition:transform 0.15s;"><polyline points="9 18 15 12 9 6"/></svg></div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:20px;">
         <div style="font-size:0.78rem;color:#5b6863;margin-bottom:10px;">Every patient whose package is not finished yet. The ones with the fewest sessions left are at the top. If a number looks wrong, open the patient → Payment tab → Fix session count.</div>
+        <div id="pkgRangeBar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;">
+          <button type="button" class="ghost pkgRangeChip" data-r="all" style="padding:5px 12px;font-size:0.8rem;">All</button>
+          <button type="button" class="ghost pkgRangeChip" data-r="this" style="padding:5px 12px;font-size:0.8rem;">This month</button>
+          <button type="button" class="ghost pkgRangeChip" data-r="last" style="padding:5px 12px;font-size:0.8rem;">Last month</button>
+          <button type="button" class="ghost pkgRangeChip" data-r="custom" style="padding:5px 12px;font-size:0.8rem;">Pick dates</button>
+        </div>
+        <div id="pkgRangeCustom" style="display:none;gap:6px;align-items:center;margin-bottom:8px;font-size:0.8rem;">
+          <input type="text" id="pkgRangeFrom" inputmode="none" placeholder="From" style="flex:1;min-width:0;">
+          <span>→</span>
+          <input type="text" id="pkgRangeTo" inputmode="none" placeholder="To" style="flex:1;min-width:0;">
+        </div>
         <div id="packageActiveSummary" style="font-size:0.85rem;font-weight:700;color:var(--maroon);margin-bottom:8px;"></div>
         <div id="packageActiveList"></div>
       </div>
@@ -4712,8 +4723,49 @@ async function loadActivePackages(){
   try{
     const res = await fetch(`${BACKEND_URL}/api/packages/active`, { headers: authHeader() });
     if(!res.ok) throw new Error(`Server error ${res.status}`);
-    const pkgs = ((await res.json()) || []).slice().sort((a,b)=> (a.total_sessions - a.used_sessions) - (b.total_sessions - b.used_sessions));
-    summary.textContent = pkgs.length === 0 ? 'No active packages right now.' : `${pkgs.length} patient${pkgs.length>1?'s':''} with an active package`;
+    const allPkgs = ((await res.json()) || []).slice().sort((a,b)=> (a.total_sessions - a.used_sessions) - (b.total_sessions - b.used_sessions));
+    activePkgsCache = allPkgs;
+    renderActivePackages();
+  }catch(e){
+    console.error(e);
+    summary.textContent = '';
+    list.innerHTML = `<div style="font-size:0.8rem;color:var(--danger);">Could not load: ${escapeHtml(e.message || String(e))}</div>`;
+  }
+}
+
+// ---- Active packages: optional date range on when the package started (start date, else the day it was made) ----
+let activePkgsCache = null;
+let pkgRange = { kind: 'all', from: '', to: '' };
+try{ const sv = JSON.parse(localStorage.getItem('pkgRange') || 'null'); if(sv && sv.kind) pkgRange = sv; }catch(e){}
+function pkgStartDay(p){
+  if(p.start_date) return String(p.start_date).slice(0,10);
+  if(!p.created_at) return '';
+  const d = new Date(p.created_at);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function pkgRangeBounds(){
+  const ymd = d=> `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const now = new Date();
+  if(pkgRange.kind === 'this') return [ymd(new Date(now.getFullYear(), now.getMonth(), 1)), ymd(new Date(now.getFullYear(), now.getMonth()+1, 0))];
+  if(pkgRange.kind === 'last') return [ymd(new Date(now.getFullYear(), now.getMonth()-1, 1)), ymd(new Date(now.getFullYear(), now.getMonth(), 0))];
+  if(pkgRange.kind === 'custom') return [pkgRange.from || '0000-00-00', pkgRange.to || '9999-12-31'];
+  return null;
+}
+function renderActivePackages(){
+  const list = el('packageActiveList'), summary = el('packageActiveSummary');
+  if(!list || !summary || !activePkgsCache) return;
+  document.querySelectorAll('.pkgRangeChip').forEach(b=>{
+    const on = b.dataset.r === pkgRange.kind;
+    b.style.background = on ? 'var(--maroon)' : ''; b.style.color = on ? '#fff' : ''; b.style.borderColor = on ? 'var(--maroon)' : '';
+  });
+  el('pkgRangeCustom').style.display = pkgRange.kind === 'custom' ? 'flex' : 'none';
+  el('pkgRangeFrom').value = pkgRange.from || ''; el('pkgRangeTo').value = pkgRange.to || '';
+  const b = pkgRangeBounds();
+  const total = activePkgsCache.length;
+  const pkgs = b ? activePkgsCache.filter(p=>{ const d = pkgStartDay(p); return d && d >= b[0] && d <= b[1]; }) : activePkgsCache;
+  const fmtD = s=> s ? new Date(s + 'T00:00:00').toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'}) : '';
+  if(!b) summary.textContent = total === 0 ? 'No active packages right now.' : `${total} patient${total>1?'s':''} with an active package`;
+  else summary.textContent = `${pkgs.length} of ${total} active packages started ${pkgRange.kind === 'this' ? 'this month' : pkgRange.kind === 'last' ? 'last month' : (pkgRange.from || pkgRange.to) ? `between ${fmtD(pkgRange.from) || 'the start'} and ${fmtD(pkgRange.to) || 'today'}` : 'in this range'}`;
     list.innerHTML = pkgs.map(p=>{
       const left = p.total_sessions - p.used_sessions;
       const leftColor = left <= 2 ? 'var(--danger)' : '#1b8a4a';
@@ -4723,15 +4775,24 @@ async function loadActivePackages(){
           <span style="font-weight:600;font-size:0.88rem;">${escapeHtml(p.patient_name)}</span>
           <span style="font-size:0.75rem;color:#5b6863;">${p.used_sessions} of ${p.total_sessions} used · <strong style="color:${leftColor};">${left} left</strong></span>
         </div>
-        <div style="font-size:0.75rem;color:#5b6863;margin-top:2px;">${phone}</div>
+        <div style="font-size:0.75rem;color:#5b6863;margin-top:2px;">${phone}${pkgStartDay(p) ? ` · started ${escapeHtml(fmtD(pkgStartDay(p)))}` : ''}</div>
       </div>`;
     }).join('');
-  }catch(e){
-    console.error(e);
-    summary.textContent = '';
-    list.innerHTML = `<div style="font-size:0.8rem;color:var(--danger);">Could not load: ${escapeHtml(e.message || String(e))}</div>`;
-  }
 }
+document.addEventListener('click', e=>{
+  const b = e.target.closest && e.target.closest('.pkgRangeChip'); if(!b) return;
+  pkgRange.kind = b.dataset.r;
+  try{ localStorage.setItem('pkgRange', JSON.stringify(pkgRange)); }catch(err){}
+  renderActivePackages();
+});
+['pkgRangeFrom','pkgRangeTo'].forEach(id=>{
+  makeDateInputCustom(id);
+  el(id).addEventListener('change', ()=>{
+    pkgRange.from = el('pkgRangeFrom').value; pkgRange.to = el('pkgRangeTo').value;
+    try{ localStorage.setItem('pkgRange', JSON.stringify(pkgRange)); }catch(err){}
+    renderActivePackages();
+  });
+});
 
 async function loadPackagePolicyCheck(){
   if(!isApproved()) return;
