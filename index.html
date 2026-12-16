@@ -7545,8 +7545,10 @@ function updateSignInStatusUI(){
     const canViewDashboard = isOwner || !!signedInDoctor.can_view_dashboard;
     el('navDashboardBtn').style.display = canViewDashboard ? 'flex' : 'none';
     el('navBookingBtn').style.display = (isOwner || signedInDoctor.role === 'secretary') ? 'flex' : 'none';
-    el('statsRow_todayInline').style.display = canViewDashboard ? 'flex' : 'none';
-    el('statsRow_todayInline_label').style.display = canViewDashboard ? 'block' : 'none';
+    // The secretary sees the Daily summary too, but only the "Not paid yet" card (see renderStatsRow).
+    const canSeeDaily = canViewDashboard || signedInDoctor.role === 'secretary';
+    el('statsRow_todayInline').style.display = canSeeDaily ? 'flex' : 'none';
+    el('statsRow_todayInline_label').style.display = canSeeDaily ? 'block' : 'none';
     if(!canViewDashboard && el('navDashboardBtn').classList.contains('active')){
       switchMainView('documentation');
     }
@@ -7813,6 +7815,11 @@ function renderStatsRow(prefix, stats){
   // Money figures only belong on the dedicated Dashboard view (its own
   // access-gated page) — not on the main page's quick-glance row, which
   // more people might casually see.
+  // Secretary (no Dashboard access): only the "Not paid yet" card in the Daily summary.
+  if(prefix === 'todayInline' && signedInDoctor && signedInDoctor.role === 'secretary' && !signedInDoctor.can_view_dashboard){
+    const keep = cards.filter(c => c.clickKey === 'unpaid');
+    cards.length = 0; cards.push(...keep);
+  }
   if(prefix !== 'todayInline'){
     const netCashColor = stats.netCash >= 0 ? { bg: 'var(--badge-green-bg)', fg: 'var(--badge-green-fg)' } : { bg: 'var(--badge-red-bg)', fg: 'var(--badge-red-fg)' };
     const netInstapayColor = stats.netInstapay >= 0 ? { bg: 'var(--badge-green-bg)', fg: 'var(--badge-green-fg)' } : { bg: 'var(--badge-red-bg)', fg: 'var(--badge-red-fg)' };
@@ -9319,7 +9326,7 @@ async function loadDashboardSummary(){
 // numbers instead.
 function refreshInlineStatsRow(){
   if(!isApproved()) return;
-  if(!(signedInDoctor.role === 'owner' || signedInDoctor.can_view_dashboard)) return;
+  if(!(signedInDoctor.role === 'owner' || signedInDoctor.can_view_dashboard || signedInDoctor.role === 'secretary')) return;
   const d = calSelectedDate;
   const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0,0,0);
   const dayEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23,59,59);
