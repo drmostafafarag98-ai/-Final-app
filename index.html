@@ -4753,6 +4753,7 @@ async function loadActivePackages(){
     if(!res.ok) throw new Error(`Server error ${res.status}`);
     const allPkgs = ((await res.json()) || []).slice().sort((a,b)=> (a.total_sessions - a.used_sessions) - (b.total_sessions - b.used_sessions));
     activePkgsCache = allPkgs;
+    pkgVisitCache = {};
     renderActivePackages();
   }catch(e){
     console.error(e);
@@ -4781,6 +4782,36 @@ function pkgRangeBounds(){
 }
 // The same list is shown in the Dashboard (owner) and in More tools → Packages (secretary): ids with prefix 'm_'.
 function renderActivePackages(){ ['', 'm_'].forEach(renderActivePackagesIn); }
+// Visits per range: Map(patient name lower-case -> last visit day 'YYYY-MM-DD'). Cleared when the list reloads.
+let pkgVisitCache = {}, pkgVisitLoading = {};
+async function loadPkgRangeVisits(b){
+  const key = b.join('|');
+  if(pkgVisitLoading[key]) return;
+  pkgVisitLoading[key] = true;
+  try{
+    const lo = b[0] < '2000-01-01' ? '2000-01-01' : b[0];
+    const today = new Date(); const tYmd = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+    const hi = b[1] > '2100-01-01' ? tYmd : b[1];
+    const [y1,m1,d1] = lo.split('-').map(Number), [y2,m2,d2] = hi.split('-').map(Number);
+    const start = new Date(y1, m1-1, d1, 0,0,0), end = new Date(y2, m2-1, d2, 23,59,59);
+    const res = await fetch(`${BACKEND_URL}/api/appointments?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`, { headers: authHeader() });
+    if(!res.ok) throw new Error(`Server error ${res.status}`);
+    const m = new Map();
+    ((await res.json()) || []).forEach(ev=>{
+      if(ev.status === 'cancelled' || ev.status === 'no_show') return;
+      const k = String(ev.patient_name || '').trim().toLowerCase(); if(!k || !ev.start_time) return;
+      const d = new Date(ev.start_time);
+      const ymd = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+      if(!m.has(k) || m.get(k) < ymd) m.set(k, ymd);
+    });
+    pkgVisitCache[key] = m;
+  }catch(e){
+    console.error(e);
+    pkgVisitCache[key] = new Map(); // fall back to "bought in this range" only
+  }
+  pkgVisitLoading[key] = false;
+  renderActivePackages();
+}
 function renderActivePackagesIn(P){
   const list = el(P + 'packageActiveList'), summary = el(P + 'packageActiveSummary');
   if(!list || !summary || !activePkgsCache) return;
@@ -4792,10 +4823,19 @@ function renderActivePackagesIn(P){
   el(P + 'pkgRangeFrom').value = pkgRange.from || ''; el(P + 'pkgRangeTo').value = pkgRange.to || '';
   const b = pkgRangeBounds();
   const total = activePkgsCache.length;
-  const pkgs = b ? activePkgsCache.filter(p=>{ const d = pkgStartDay(p); return d && d >= b[0] && d <= b[1]; }) : activePkgsCache;
+  // With a range: patients who had a visit in it (not cancelled / no-show), plus packages bought in it.
+  const vkey = b ? b.join('|') : '';
+  const visits = b ? pkgVisitCache[vkey] : null;
+  if(b && !visits){
+    summary.textContent = 'Loading visits…'; list.innerHTML = '';
+    loadPkgRangeVisits(b);
+    return;
+  }
+  const lastVisit = p=> visits && visits.get(String(p.patient_name || '').trim().toLowerCase());
+  const pkgs = b ? activePkgsCache.filter(p=>{ const d = pkgStartDay(p); return lastVisit(p) || (d && d >= b[0] && d <= b[1]); }) : activePkgsCache;
   const fmtD = s=> s ? new Date(s + 'T00:00:00').toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'}) : '';
   if(!b) summary.textContent = total === 0 ? 'No active packages right now.' : `${total} patient${total>1?'s':''} with an active package`;
-  else summary.textContent = `${pkgs.length} of ${total} active packages started ${pkgRange.kind === 'this' ? 'this month' : pkgRange.kind === 'last' ? 'last month' : (pkgRange.from || pkgRange.to) ? `between ${fmtD(pkgRange.from) || 'the start'} and ${fmtD(pkgRange.to) || 'today'}` : 'in this range'}`;
+  else summary.textContent = `${pkgs.length} of ${total} patients with an active package came ${pkgRange.kind === 'this' ? 'this month' : pkgRange.kind === 'last' ? 'last month' : (pkgRange.from || pkgRange.to) ? `between ${fmtD(pkgRange.from) || 'the start'} and ${fmtD(pkgRange.to) || 'today'}` : 'in this range'} (or bought it then)`;
     list.innerHTML = pkgs.map(p=>{
       const left = p.total_sessions - p.used_sessions;
       const leftColor = left <= 2 ? 'var(--danger)' : '#1b8a4a';
@@ -4805,7 +4845,7 @@ function renderActivePackagesIn(P){
           <span style="font-weight:600;font-size:0.88rem;">${escapeHtml(p.patient_name)}</span>
           <span style="font-size:0.75rem;color:#5b6863;">${p.used_sessions} of ${p.total_sessions} used · <strong style="color:${leftColor};">${left} left</strong></span>
         </div>
-        <div style="font-size:0.75rem;color:#5b6863;margin-top:2px;">${phone}${pkgStartDay(p) ? ` · started ${escapeHtml(fmtD(pkgStartDay(p)))}` : ''}</div>
+        <div style="font-size:0.75rem;color:#5b6863;margin-top:2px;">${phone}${pkgStartDay(p) ? ` · started ${escapeHtml(fmtD(pkgStartDay(p)))}` : ''}${lastVisit(p) ? ` · last visit ${escapeHtml(fmtD(lastVisit(p)))}` : ''}</div>
       </div>`;
     }).join('');
 }
