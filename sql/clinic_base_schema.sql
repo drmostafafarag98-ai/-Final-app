@@ -69,6 +69,23 @@ create table if not exists public.booking_leads (
   completed boolean default false
 );
 
+create table if not exists public.booking_requests (
+  id uuid not null default gen_random_uuid() primary key,
+  created_at timestamptz default now(),
+  updated_at timestamptz,
+  name text,
+  phone text,
+  gender text,
+  doctor_name text,
+  doctor_email text,
+  visit_label text,
+  visit_type text,
+  start_time timestamptz,
+  end_time timestamptz,
+  status text default 'waiting',
+  notified_at timestamptz
+);
+
 create table if not exists public.booking_settings (
   id integer not null primary key,
   data jsonb not null default '{}'::jsonb,
@@ -306,6 +323,7 @@ alter table public.appointments enable row level security;
 alter table public.attendance enable row level security;
 alter table public.booking_deposits enable row level security;
 alter table public.booking_leads enable row level security;
+alter table public.booking_requests enable row level security;
 alter table public.booking_settings enable row level security;
 alter table public.clinic_onboarding enable row level security;
 alter table public.clinic_settings enable row level security;
