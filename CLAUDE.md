@@ -33,6 +33,11 @@ only for the app owner's account (SHA-256 of their email in `ADMIN_EMAIL_SHA256`
 |---|---|---|---|
 | PHYSIOHUB (Physio Hub) | 2026-12-12 | 14 | 2026-12-26 |
 
+## Staff pay notes (Empower)
+- Dr. Sherif: fixed 3,500 + 500 KPIs + 50 per hour (counted per session). He gets fixed + KPIs every month,
+  even with no sessions on the schedule. Pay rule: "Fixed monthly + amount per session", KPIs 500,
+  "Pay fixed + KPIs even with no sessions" ticked (`kpi`, `always_pay` on the rule; server keeps them).
+
 ## New clinic checklist / clinic data access
 - Claude has NO access to any clinic's Supabase (owner's decision, also to keep the owner's own
   Supabase free-plan quota for `musaed-support`). For clinic data problems, diagnose from the code

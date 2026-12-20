@@ -8698,8 +8698,9 @@ async function calculatePayroll(){
           formula = Math.round(sh * 100) + '% of own revenue';
         }
       }else if(rule.kind === 'fixed_plus_rate'){
-        basePay = rule.fixed + rule.rate * sessionCount;
-        formula = `Fixed ${rule.fixed} + ${rule.rate}/session × ${sessionCount} sessions`;
+        const kpi = rule.kpi || 0;
+        basePay = rule.fixed + kpi + rule.rate * sessionCount;
+        formula = `Fixed ${rule.fixed}${kpi ? ` + ${kpi} KPIs` : ''} + ${rule.rate}/session × ${sessionCount} sessions`;
       }
       const exC = extraCaseByKey[key];
       if(exC && exC.amount){ basePay += exC.amount; formula += ` + ${exC.count} case${exC.count===1?'':'s'} outside shift × ${exC.rate}`; }
@@ -8712,6 +8713,21 @@ async function calculatePayroll(){
         ownItems: rule.own_share != null ? (ownItemsByKey[key] || []) : null, extraCases: exC && exC.items ? exC : null, collected: collectedByKey[key] || 0, excluded: excludedByKey[key] || 0, excludedItems: excludedItemsByKey[key] || [], splitAdj: packageRevenueAdjustments[key] || 0 };
       rows.push(row);
       if(rule.kind === 'partner') partnerRows.push(row);
+    });
+
+    // Fixed-salary staff marked "pay even with no sessions" (e.g. Dr. Sherif): they still get
+    // fixed + KPIs in a month with no visits on the schedule, so add their row here.
+    PAYROLL_RULES.forEach(rule=>{
+      if(rule.kind !== 'fixed_plus_rate' || !rule.always_pay || rows.some(r=> r.doctorName === rule.label)) return;
+      const kpi = rule.kpi || 0;
+      let basePay = (rule.fixed || 0) + kpi;
+      let formula = `Fixed ${rule.fixed || 0}${kpi ? ` + ${kpi} KPIs` : ''} · no sessions in this period`;
+      const evAmt = eventByKey[rule.label] || 0;
+      if(evAmt){ basePay += evAmt; formula += ` + ${Math.round(evAmt).toLocaleString()} Friday event pay`; }
+      const adjAmt = adjByKey[rule.label] || 0;
+      if(adjAmt){ basePay += adjAmt; formula += ` ${adjAmt > 0 ? '+' : '−'} ${Math.abs(Math.round(adjAmt))} adjustment`; }
+      totalPayout += basePay;
+      rows.push({ doctorName: rule.label, revenue: 0, sessionCount: 0, basePay, formula, isPartner: false, ownItems: null, collected: 0, excluded: 0, excludedItems: [], splitAdj: 0 });
     });
 
     // Doctors with Friday event pay but no pay rule (e.g. a new hire): still show them, with the event pay only.
@@ -14776,7 +14792,9 @@ function clinicRuleRow(r){
       ${sel('revenue_share','Gets a % of her/his own collected money')}${sel('partner','Partner: % of own money + equal share of profit')}${sel('fixed_plus_rate','Fixed monthly + amount per session')}</select>
     <div style="display:flex;gap:6px;align-items:center;">${inp('cl-r-share','% (e.g. 50)',r.share!=null?Math.round(r.share*100):'','30%')}${inp('cl-r-fixed','Fixed EGP',r.fixed,'35%')}${inp('cl-r-rate','Per session',r.rate,'35%')}
     <button type="button" class="cl-r-del" style="border:none;background:transparent;color:var(--danger);font-size:1.1rem;cursor:pointer;">🗑️</button></div>
-    <div style="margin-top:6px;">${inp('cl-r-own','% if he/she brought the patient (optional, e.g. 66.67)',r.own_share!=null?Math.round(r.own_share*10000)/100:'','100%')}</div></div>`;
+    <div style="margin-top:6px;">${inp('cl-r-own','% if he/she brought the patient (optional, e.g. 66.67)',r.own_share!=null?Math.round(r.own_share*10000)/100:'','100%')}</div>
+    <div style="margin-top:6px;display:flex;gap:6px;align-items:center;">${inp('cl-r-kpi','KPIs EGP (fixed monthly only, optional)',r.kpi,'55%')}
+    <label style="font-size:0.74rem;color:#5b6863;display:flex;gap:4px;align-items:center;"><input type="checkbox" class="cl-r-always"${r.always_pay?' checked':''}> Pay fixed + KPIs even with no sessions</label></div></div>`;
 }
 function renderClinicForm(){
   const f = el('clinicForm'); if(!f) return;
@@ -14924,7 +14942,9 @@ async function saveClinicConfig(){
     const q = c=> r.querySelector(c).value.trim();
     const kind = q('.cl-r-kind');
     const o = { keyword:q('.cl-r-keyword'), label:q('.cl-r-label'), kind };
-    if(kind === 'fixed_plus_rate'){ o.fixed = parseFloat(q('.cl-r-fixed')) || 0; o.rate = parseFloat(q('.cl-r-rate')) || 0; }
+    if(kind === 'fixed_plus_rate'){ o.fixed = parseFloat(q('.cl-r-fixed')) || 0; o.rate = parseFloat(q('.cl-r-rate')) || 0;
+      const kpi = parseFloat(q('.cl-r-kpi')) || 0; if(kpi > 0) o.kpi = kpi;
+      if(r.querySelector('.cl-r-always').checked) o.always_pay = true; }
     else if(q('.cl-r-share') !== ''){ o.share = Math.min(1, Math.max(0, (parseFloat(q('.cl-r-share')) || 0) / 100)); }
     if(kind === 'revenue_share' && q('.cl-r-own') !== ''){ o.own_share = Math.min(1, Math.max(0, (parseFloat(q('.cl-r-own')) || 0) / 100)); }
     return o;
