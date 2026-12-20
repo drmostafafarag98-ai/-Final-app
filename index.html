@@ -2259,6 +2259,12 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
         <div id="bkDepList"></div>
       </div>
 
+      <div class="section-title" style="display:flex;align-items:center;gap:6px;">Waiting list <span id="bkReqCount" style="display:none;background:#1f7a4d;color:#fff;border-radius:10px;padding:0 7px;font-size:0.72rem;"></span></div>
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:20px;">
+        <div style="font-size:0.78rem;color:#5b6863;margin-bottom:10px;">Patients who asked online for a time that was already booked. 🟢 = that time is free now. Message them on WhatsApp, or book them anyway if the doctor accepts an overbooking. Press ✓ when booked, ✕ to remove.</div>
+        <div id="bkReqList"></div>
+      </div>
+
       <div class="section-title collapsible-title" style="display:flex;align-items:center;gap:6px;cursor:pointer;">Incomplete bookings <svg class="collapsible-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-left:auto;transition:transform 0.15s;"><polyline points="9 18 15 12 9 6"/></svg></div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:20px;">
         <div style="font-size:0.78rem;color:#5b6863;margin-bottom:10px;">People who entered their name and number on the booking page but did not finish booking. Message them on WhatsApp to help. Press ✕ when done.</div>
@@ -4276,6 +4282,54 @@ async function loadBookingLeads(){
     list.querySelectorAll('[data-ld]').forEach(b=> b.onclick=async()=>{ try{ await fetch(`${BACKEND_URL}/api/booking/leads/${b.dataset.ld}`,{method:'DELETE',headers:authHeader()}); loadBookingLeads(); }catch(e){} });
   }catch(e){ list.innerHTML='<div style="font-size:0.8rem;color:var(--danger);">Could not load: '+escapeHtml(e.message)+'</div>'; }
 }
+async function loadBookingRequests(){
+  const list=el('bkReqList'); if(!list||!isApproved()) return;
+  const cnt=el('bkReqCount');
+  try{
+    const res=await fetch(`${BACKEND_URL}/api/booking/requests`,{headers:authHeader()});
+    if(res.status===403||res.status===404){ list.innerHTML='<div style="font-size:0.8rem;color:#8a938e;">Not available.</div>'; return; }
+    const d=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(d.error||`Server error ${res.status}`);
+    if(d.ready===false){ list.innerHTML='<div style="font-size:0.8rem;color:#8a938e;">Not switched on yet for this clinic (the owner needs to run the waiting-list SQL once).</div>'; return; }
+    const rows=d.rows||[];
+    const free=rows.filter(r=> r.free_now).length;
+    if(cnt){ cnt.style.display=rows.length?'inline-block':'none'; cnt.textContent=free?`${free} free now`:String(rows.length); cnt.style.background=free?'#1f7a4d':'#8a938e'; }
+    if(!rows.length){ list.innerHTML='<div style="font-size:0.8rem;color:#8a938e;">No requests.</div>'; return; }
+    list.innerHTML=rows.map(r=>{
+      const st=new Date(r.start_time);
+      const when=st.toLocaleString('en-GB',{timeZone:'Africa/Cairo',weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+      const dAr=st.toLocaleDateString('ar-EG',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long'});
+      const tAr=st.toLocaleTimeString('ar-EG',{timeZone:'Africa/Cairo',hour:'numeric',minute:'2-digit'});
+      const msg=`أهلاً ${r.name||''}، معاك ${CLINIC.name_ar||CLINIC.name||'العيادة'}. الميعاد اللي طلبته ${dAr} الساعة ${tAr} مع ${r.doctor_name||''} بقى متاح ليك. تحب نأكد الحجز؟`;
+      const wa=waAppUrl(`https://wa.me/${normalizeEgyptPhoneForWhatsApp(r.phone||'')}?text=${encodeURIComponent(msg)}`);
+      return `<div style="border-top:1px solid var(--line);padding:9px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:0.83rem;">
+      <div style="flex:1;min-width:170px;"><b>${escapeHtml(r.name||'')}</b> · ${escapeHtml(r.phone||'')}
+        <div style="font-size:0.78rem;margin-top:2px;">${escapeHtml(when)} · ${escapeHtml(r.doctor_name||'')}${r.visit_label?' · '+escapeHtml(r.visit_label):''}</div>
+        <div style="font-size:0.74rem;margin-top:2px;font-weight:700;color:${r.free_now?'#1f7a4d':'#8a938e'};">${r.free_now?'🟢 Free now':'Still booked'}</div></div>
+      <a href="${wa}" target="_blank" rel="noopener" style="font-size:0.78rem;padding:6px 10px;border-radius:6px;background:#1f7a4d;color:#fff;text-decoration:none;">WhatsApp</a>
+      <button type="button" class="ghost" data-rqbook="${escapeHtml(r.id)}" style="font-size:0.75rem;padding:5px 10px;">Book</button>
+      <button type="button" class="ghost" data-rqdone="${escapeHtml(r.id)}" title="Booked" style="font-size:0.75rem;padding:5px 10px;">✓</button>
+      <button type="button" class="ghost" data-rqdel="${escapeHtml(r.id)}" title="Remove" style="font-size:0.75rem;padding:5px 10px;">✕</button></div>`;
+    }).join('');
+    const setSt=async(id,status)=>{ try{ await fetch(`${BACKEND_URL}/api/booking/requests/${encodeURIComponent(id)}`,{method:'PATCH',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({status})}); }catch(e){} loadBookingRequests(); };
+    list.querySelectorAll('[data-rqdone]').forEach(b=> b.onclick=()=> setSt(b.dataset.rqdone,'booked'));
+    list.querySelectorAll('[data-rqdel]').forEach(b=> b.onclick=()=>{ if(confirm('Remove this request?')) setSt(b.dataset.rqdel,'closed'); });
+    list.querySelectorAll('[data-rqbook]').forEach(b=> b.onclick=()=>{
+      const r=rows.find(x=> String(x.id)===b.dataset.rqbook); if(!r) return;
+      openQuickBookOverlay({ name:r.name||'', phone:r.phone||'', doctor:r.doctor_name||'' });
+      try{
+        const parts={}; new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(r.start_time)).forEach(p=> parts[p.type]=p.value);
+        el('quickBookDateInput').value=`${parts.year}-${parts.month}-${parts.day}`;
+        const lbl=el('quickBookDateLabel'); if(lbl) lbl.textContent='For '+new Date(+parts.year,+parts.month-1,+parts.day).toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
+        const h=+parts.hour, m=+parts.minute;
+        el('quickBookHourSelect').value=String(h%12===0?12:h%12);
+        el('quickBookMinuteSelect').value=String(m-(m%5));
+        quickBookPeriod=h>=12?'PM':'AM'; setAmPmToggle(el('quickBookAmPmToggle'), quickBookPeriod);
+        if(r.visit_type==='checkup'){ const cb=el('quickBookVisitTypeToggle').querySelector('[data-type="checkup"]'); if(cb) cb.click(); }
+      }catch(e){}
+    });
+  }catch(e){ list.innerHTML='<div style="font-size:0.8rem;color:var(--danger);">Could not load: '+escapeHtml(e.message)+'</div>'; }
+}
 async function loadBookingStats(){
   const box=document.getElementById('bkStats'); if(!box||!isApproved()) return;
   try{
@@ -4312,7 +4366,7 @@ async function loadBookingDeposits(){
     });
   }catch(e){ list.innerHTML='<div style="font-size:0.8rem;color:var(--danger);">Could not load: '+escapeHtml(e.message)+'</div>'; }
 }
-document.addEventListener('DOMContentLoaded',()=>{ const r=document.getElementById('bkDepReload'); if(r) r.addEventListener('click',()=>{ loadBookingStats(); loadBookingDeposits(); loadBookingLeads(); }); });
+document.addEventListener('DOMContentLoaded',()=>{ const r=document.getElementById('bkDepReload'); if(r) r.addEventListener('click',()=>{ loadBookingStats(); loadBookingDeposits(); loadBookingLeads(); loadBookingRequests(); }); });
 
 async function loadLoginLog(){
   const list=el('llList'), sum=el('llSummary'); if(!list||!isApproved()) return;
@@ -8164,7 +8218,7 @@ async function loadDashboardStats(){
   loadDuplicatePackages();
   loadActivePackages();
   loadApplicants();
-  if(signedInDoctor && signedInDoctor.role==='owner'){ loadFridayDuty(); loadLoginLog(); loadBookingSettings(); loadBookingDeposits(); loadBookingLeads(); }
+  if(signedInDoctor && signedInDoctor.role==='owner'){ loadFridayDuty(); loadLoginLog(); loadBookingSettings(); loadBookingDeposits(); loadBookingLeads(); loadBookingRequests(); }
   loadPackagePolicyCheck();
   loadPackageOwed();
   ensurePaidNoAmountDefaults();
@@ -13461,7 +13515,7 @@ function switchMainView(view){
     loadQuickBookDoctorOptions();
     loadKnownPatients();
   } else if(view === 'booking'){
-    loadBookingStats(); loadBookingDeposits(); loadBookingLeads();
+    loadBookingStats(); loadBookingDeposits(); loadBookingLeads(); loadBookingRequests();
   } else if(view === 'dashboard'){
     loadDashboardStats();
   } else if(view === 'documentation'){
