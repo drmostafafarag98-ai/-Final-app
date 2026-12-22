@@ -14854,7 +14854,9 @@ function renderClinicForm(){
   const f = el('clinicForm'); if(!f) return;
   const C = CLINIC;
   const tpl = Object.keys(CLINIC_TEMPLATE_LABELS).map(k=> `<label style="font-size:0.76rem;color:#5b6863;display:block;margin-top:12px;font-weight:700;">${CLINIC_TEMPLATE_LABELS[k]}</label><textarea data-tpl="${k}" rows="5" placeholder="${escapeHtml(CLINIC_TEMPLATE_DEFAULTS[k])}" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.82rem;font-family:inherit;">${escapeHtml((C.templates||{})[k]||'')}</textarea>`).join('');
-  f.innerHTML = `
+  const secs = [['details','Clinic details'],['brand','Logo & stamp'],['links','Links page'],['msgs','Messages'],['fixed','Monthly costs'],['pay','Doctor pay']];
+  f.innerHTML = `<div id="clSecBar" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">${secs.map(x=>`<button type="button" class="clSecChip" data-sec="${x[0]}" style="min-height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:0.82rem;font-weight:700;cursor:pointer;">${x[1]}</button>`).join('')}</div>
+    <div class="clSec" data-sec="details">
     <div style="font-weight:700;margin-bottom:2px;">Clinic details</div>
     ${clinicField('clName','Clinic name (English)',C.name,'e.g. Sara Physio Clinic')}
     ${clinicField('clNameAr','Clinic name (Arabic, optional)',C.name_ar,'')}
@@ -14866,7 +14868,7 @@ function renderClinicForm(){
     ${clinicField('clInstaHandle','InstaPay address',C.instapay_handle,'name@instapay')}
     ${clinicField('clReview','Google review link',C.review_url,'')}
     ${clinicField('clIntake','Patient intake form link (leave empty to use your clinic\'s own form page)',C.intake_url,(BACKEND_URL||'')+'/intake')}
-    <div style="font-weight:700;margin:20px 0 2px;">Logo and stamp</div>
+    </div><div class="clSec" data-sec="brand"><div style="font-weight:700;margin:0 0 2px;">Logo and stamp</div>
     <div style="font-size:0.74rem;color:#8a938e;">The logo shows on invoices, prescriptions and your public pages. The stamp (optional) prints on prescriptions and invoices. Without a logo, your clinic name is used.</div>
     <label style="font-size:0.76rem;color:#5b6863;display:block;margin-top:10px;">Logo (PNG or JPG)</label>
     <img id="clLogoPrev" style="display:block;max-width:220px;max-height:90px;margin:6px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;">
@@ -14874,22 +14876,28 @@ function renderClinicForm(){
     <label style="font-size:0.76rem;color:#5b6863;display:block;margin-top:12px;">Stamp (optional)</label>
     <img id="clStampPrev" style="display:block;max-width:180px;max-height:90px;margin:6px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;">
     <input type="file" id="clStampFile" accept="image/*"> <button type="button" class="ghost" id="clStampClear" style="font-size:0.74rem;padding:5px 10px;">Remove</button>
-    <div style="font-weight:700;margin:20px 0 2px;">Links page (like Linktree)</div>
+    </div><div class="clSec" data-sec="links"><div style="font-weight:700;margin:0 0 2px;">Links page (like Linktree)</div>
     <div style="font-size:0.74rem;color:#8a938e;">Your public page is at <b>your-clinic-address/links</b>. It automatically shows Book online, For Reservations and Our Location. Add your own buttons below (one per line: Name | link).</div>
     ${clinicField('clTagline','Line under the clinic name',C.tagline,'e.g. We are here to empower your journey.')}
     <label style="font-size:0.76rem;color:#5b6863;display:block;margin-top:10px;">Extra buttons (Name | link)</label>
     <textarea id="clLinks" rows="4" placeholder="Follow us on TikTok | https://tiktok.com/@yourclinic" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;font-family:inherit;">${escapeHtml((C.links||[]).map(l=> l.label+' | '+l.url).join('\n'))}</textarea>
-    <div style="font-weight:700;margin:20px 0 2px;">Messages</div>
+    </div><div class="clSec" data-sec="msgs"><div style="font-weight:700;margin:0 0 2px;">Messages</div>
     <div style="font-size:0.74rem;color:#8a938e;">Leave a box empty to use the standard message. You can use: {name} {date} {time} {clinic} {address} {map} {elevator} {intake} {review} {link} {instapay_url} {instapay_direct} {instapay_handle} {amount_line}</div>
     ${tpl}
-    <div style="font-weight:700;margin:20px 0 2px;">Fixed monthly costs</div>
+    </div><div class="clSec" data-sec="fixed"><div style="font-weight:700;margin:0 0 2px;">Fixed monthly costs</div>
     <div style="font-size:0.74rem;color:#8a938e;">Rent, doorman, internet... They are added to Expenses automatically on the last day of every month, so Doctor Payroll and Net Cash/InstaPay take them into account. You can also add a month by hand from Stats &gt; Expenses.</div>
     <div id="clFixed">${(C.fixed_costs||[]).map(clinicFixedRow).join('')}</div>
     <button type="button" class="ghost" id="clAddFixed" style="margin-top:8px;font-size:0.8rem;padding:8px 12px;">+ Add a fixed cost</button>
-    <div style="font-weight:700;margin:20px 0 2px;">Doctor pay rules</div>
+    </div><div class="clSec" data-sec="pay"><div style="font-weight:700;margin:0 0 2px;">Doctor pay rules</div>
     <div style="font-size:0.74rem;color:#8a938e;">Used by the Doctor Payroll report. The match word is part of the doctor's name as written in the calendar (any capitals).</div>
     <div id="clRules">${(C.payroll_rules||[]).map(clinicRuleRow).join('')}</div>
-    <button type="button" class="ghost" id="clAddRule" style="margin-top:8px;font-size:0.8rem;padding:8px 12px;">+ Add a doctor</button>`;
+    <button type="button" class="ghost" id="clAddRule" style="margin-top:8px;font-size:0.8rem;padding:8px 12px;">+ Add a doctor</button></div>`;
+  const showSec = k=>{ window.clinicSecOpen = k;
+    f.querySelectorAll('.clSec').forEach(d=> d.hidden = d.dataset.sec !== k);
+    f.querySelectorAll('.clSecChip').forEach(b=>{ const on = b.dataset.sec === k; b.style.background = on ? 'var(--maroon)' : 'var(--paper)'; b.style.color = on ? '#fff' : 'var(--ink)'; b.style.borderColor = on ? 'var(--maroon)' : 'var(--line)'; });
+  };
+  f.querySelectorAll('.clSecChip').forEach(b=> b.onclick = ()=> showSec(b.dataset.sec));
+  showSec(secs.some(x=> x[0] === window.clinicSecOpen) ? window.clinicSecOpen : 'details');
   el('clAddRule').onclick = ()=>{ el('clRules').insertAdjacentHTML('beforeend', clinicRuleRow()); wireRuleDeletes(); };
   wireRuleDeletes();
   clLogoNew = undefined; clStampNew = undefined;
