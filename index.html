@@ -3184,6 +3184,17 @@ async function hrSaveStaff(){
   const st = el('hrStaffStatus');
   // Never save over the clinic's staff list when it was not loaded (that would erase it).
   if(!clinicConfigStatus || clinicConfigStatus.code !== 200){ st.style.color = 'var(--danger)'; st.textContent = 'Clinic settings did not load. Close and reopen the app, then try again.'; return; }
+  // A ticked day with only one time, or an end time before the start, used to be dropped silently.
+  const bad = [];
+  document.querySelectorAll('#hrStaffRows .hr-staff').forEach(r=>{
+    const nm = r.querySelector('.hr-label').value.trim() || '?';
+    r.querySelectorAll('.hr-dayrow').forEach(row=>{
+      if(!row.querySelector('.hr-day').checked) return;
+      const a = row.querySelector('.hr-from').dataset.t || '', b = row.querySelector('.hr-to').dataset.t || '';
+      if((a && !b) || (!a && b) || (a && b && a >= b)) bad.push(nm + ' — ' + HR_DAY_NAMES[parseInt(row.dataset.d,10)] + (a && b ? ' (end is before start; for a shift ending at midnight pick 11:55 PM)' : ' (only one time filled)'));
+    });
+  });
+  if(bad.length){ st.style.color = 'var(--danger)'; st.textContent = 'Fix these shift times first: ' + bad.join(' · '); return; }
   const newStaff = hrReadStaffEditor();
   if(!newStaff.length && (CLINIC.hr_staff || []).length && !confirm('This will remove ALL ' + CLINIC.hr_staff.length + ' staff and their working days. Are you sure?')){ hrRenderStaffEditor(); return; }
   st.style.color = '#5b6863'; st.textContent = 'Saving…';
