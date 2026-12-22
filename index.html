@@ -3181,9 +3181,14 @@ function hrReadStaffEditor(){
   })).filter(s=> s.label && s.keyword);
 }
 async function hrSaveStaff(){
-  const st = el('hrStaffStatus'); st.style.color = '#5b6863'; st.textContent = 'Saving…';
+  const st = el('hrStaffStatus');
+  // Never save over the clinic's staff list when it was not loaded (that would erase it).
+  if(!clinicConfigStatus || clinicConfigStatus.code !== 200){ st.style.color = 'var(--danger)'; st.textContent = 'Clinic settings did not load. Close and reopen the app, then try again.'; return; }
+  const newStaff = hrReadStaffEditor();
+  if(!newStaff.length && (CLINIC.hr_staff || []).length && !confirm('This will remove ALL ' + CLINIC.hr_staff.length + ' staff and their working days. Are you sure?')){ hrRenderStaffEditor(); return; }
+  st.style.color = '#5b6863'; st.textContent = 'Saving…';
   try{
-    const body = Object.assign({}, CLINIC, { hr_staff: hrReadStaffEditor(), hr_start: el('hrStartInput').value || '' });
+    const body = Object.assign({}, CLINIC, { hr_staff: newStaff, hr_start: el('hrStartInput').value || '' });
     await hrApi('/api/clinic-config', { method:'PUT', body: JSON.stringify(body) });
     await loadClinicConfig();
     st.style.color = '#1f7a4d'; st.textContent = 'Saved ✓';
@@ -14825,6 +14830,8 @@ async function loadClinicConfig(){
     const b = document.getElementById('adminTabClinicBtn'); if(b) b.style.display = isOwner ? '' : 'none';
     const hb = document.querySelector('#dashTabBar button[data-tab="hr"]'); if(hb) hb.style.display = isOwner ? '' : 'none';
     const bb = document.querySelector('#dashTabBar button[data-tab="branches"]'); if(bb && !isOwner) bb.style.setProperty('display','none','important');
+    // The HR tab may have opened (remembered tab) before the clinic settings arrived: show the saved staff now.
+    try{ const hrb = document.querySelector('#dashTabBar button[data-tab="hr"]'); if(isOwner && hrb && hrb.classList.contains('active') && typeof loadHr === 'function') loadHr(); }catch(e){}
   }catch(e){ clinicConfigStatus = { code: -1, rules: 0 }; console.error('Could not load clinic settings', e); }
 }
 function clinicField(id, label, val, ph){
@@ -15019,7 +15026,9 @@ async function saveClinicConfig(){
     logo: clLogoNew !== undefined ? clLogoNew : (CLINIC.logo || ''), stamp: clStampNew !== undefined ? clStampNew : (CLINIC.stamp || ''),
     fixed_costs: Array.from(document.querySelectorAll('#clFixed .cl-fixed')).map(r=> ({ name: r.querySelector('.cl-f-name').value.trim(), amount: parseFloat(r.querySelector('.cl-f-amount').value) || 0, method: r.querySelector('.cl-f-method').value })).filter(f=> f.name && f.amount > 0),
     links: v('clLinks').split('\n').map(line=>{ const i = line.indexOf('|'); return i<0 ? null : { label: line.slice(0,i).trim(), url: line.slice(i+1).trim() }; }).filter(x=> x && x.label && x.url), templates, payroll_rules:rules };
-  const st = el('clinicStatus'); st.style.color = '#5b6863'; st.textContent = 'Saving…';
+  const st = el('clinicStatus');
+  if(!clinicConfigStatus || clinicConfigStatus.code !== 200){ st.style.color = 'var(--danger)'; st.textContent = 'Clinic settings did not load. Close and reopen the app, then try again (saving now would erase them).'; return; }
+  st.style.color = '#5b6863'; st.textContent = 'Saving…';
   try{
     const res = await fetch(`${BACKEND_URL}/api/clinic-config`, { method:'PUT', headers:{ ...authHeader(), 'Content-Type':'application/json' }, body: JSON.stringify(body) });
     const d = await res.json().catch(()=>({}));
