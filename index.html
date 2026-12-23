@@ -4147,12 +4147,16 @@ function fdNextFridays(n){
   for(let i=0;i<n;i++){ out.push(d.toISOString().slice(0,10)); d.setUTCDate(d.getUTCDate()+7); }
   return out;
 }
+// A doctor from outside the clinic (no account) is saved as doctor_email 'outside:<phone digits>'.
+function fdIsOutside(d){ return !!d && /^outside:/.test(String(d.doctor_email||'')); }
+function fdOutsidePhone(d){ const m=fdIsOutside(d) && String(d.doctor_email).match(/^outside:(\d{8,15})$/); return m ? m[1] : ''; }
 async function fdSendWhatsApp(date, data, ev){
   ev = (ev==='football' || ev==='football2') ? ev : 'main';
   const d=((ev==='football2'?data.football2_duties:(ev==='football'?data.football_duties:data.duties))||[]).find(x=> String(x.duty_date).slice(0,10)===date);
-  const doc=(data.doctors||[]).find(x=> d && x.email===d.doctor_email);
   if(!d) return;
-  if(!doc || !doc.phone){ alert('No WhatsApp number saved for this doctor. Add it in Manage Doctors first.'); return; }
+  const outPhone=fdOutsidePhone(d);
+  const doc=outPhone ? {phone:outPhone} : (data.doctors||[]).find(x=> x.email===d.doctor_email);
+  if(!doc || !doc.phone){ alert(fdIsOutside(d) ? 'No WhatsApp number saved for this outside doctor. Pick "Outside doctor…" again and add the number.' : 'No WhatsApp number saved for this doctor. Add it in Manage Doctors first.'); return; }
   window.open(waAppUrl(`https://wa.me/${normalizeEgyptPhoneForWhatsApp(doc.phone)}?text=${encodeURIComponent(d.whatsapp_text)}`),'_blank');
   try{ await fetch(`${BACKEND_URL}/api/friday-duty/${date}/whatsapp-sent${ev==='main'?'':'?event='+ev}`,{method:'POST',headers:authHeader()}); }catch(e){}
   setTimeout(()=>{ loadFridayDuty(); fdCheckBanner(); }, 800);
@@ -4485,9 +4489,14 @@ async function loadFridayDuty(){
     const row=(date, ev)=>{
       const d=maps[ev][date];
       const past = date < todayC;
-      const opts='<option value="">— not assigned —</option>'+docs.map(x=>`<option value="${escapeHtml(x.email)}"${d&&d.doctor_email===x.email?' selected':''}>${escapeHtml(x.name)}${x.telegram_linked?'':' (no Telegram)'}</option>`).join('');
+      const outside=fdIsOutside(d);
+      const opts='<option value="">— not assigned —</option>'+docs.map(x=>`<option value="${escapeHtml(x.email)}"${d&&d.doctor_email===x.email?' selected':''}>${escapeHtml(x.name)}${x.telegram_linked?'':' (no Telegram)'}</option>`).join('')
+        +(outside?`<option value="${escapeHtml(d.doctor_email)}" selected>${escapeHtml(d.doctor_name||'Outside doctor')} (outside)</option>`:'')
+        +'<option value="__outside">➕ Outside doctor…</option>';
       let status='';
-      if(d && !past){
+      if(d && !past && outside){
+        status='<span style="color:#5b6863;">Outside doctor · no Telegram'+(fdOutsidePhone(d)?'':', no WhatsApp number')+'</span>'+(d.whatsapp_sent_at ? ' · <span style="color:#1f7a4d;font-weight:700;">WhatsApp sent ✓</span>' : ' · <span style="color:#b8894f;font-weight:700;">WhatsApp not sent yet</span>');
+      } else if(d && !past){
         const doc=docs.find(x=>x.email===d.doctor_email);
         const wa = d.whatsapp_sent_at ? ' · <span style="color:#1f7a4d;font-weight:700;">WhatsApp sent ✓</span>' : ' · <span style="color:#b8894f;font-weight:700;">WhatsApp not sent yet</span>';
         if(d.reminder_sent_at) status='<span style="color:#1f7a4d;font-weight:700;">Telegram sent ✓</span>';
@@ -4499,7 +4508,9 @@ async function loadFridayDuty(){
       let payBox='';
       if(d && ('pay_amount' in d)){
         const paidTo=d.paid_to_name||d.doctor_name||'';
-        const popts=docs.map(x=>`<option value="${escapeHtml(x.name)}"${x.name===paidTo?' selected':''}>${escapeHtml(x.name)}</option>`).join('');
+        const pnames=docs.map(x=>x.name); if(outside && d.doctor_name && !pnames.includes(d.doctor_name)) pnames.unshift(d.doctor_name);
+        if(paidTo && !pnames.includes(paidTo)) pnames.unshift(paidTo);
+        const popts=pnames.map(n=>`<option value="${escapeHtml(n)}"${n===paidTo?' selected':''}>${escapeHtml(n)}${outside&&n===d.doctor_name?' (outside)':''}</option>`).join('');
         const saved = (d.pay_amount!=null || d.transport_amount!=null);
         const fm = v=> (Number(v)||0).toLocaleString('en-US');
         const viewBox = saved ? `<div class="fd-payview" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:0.8rem;"><span>💰 Pay <b>${fm(d.pay_amount)}</b> · Transport <b>${fm(d.transport_amount)}</b> · Paid to <b>${escapeHtml(paidTo)}</b></span><button type="button" class="ghost fd-payedit-btn" style="font-size:0.75rem;padding:6px 10px;">Edit</button></div>` : '';
@@ -4513,7 +4524,7 @@ async function loadFridayDuty(){
       return `${tag}<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <select class="fd-sel" data-date="${date}" data-ev="${ev}" style="padding:8px;border:1px solid var(--line);border-radius:8px;font-size:0.82rem;min-width:170px;">${opts}</select>
           ${d&&!past?`<button type="button" class="ghost fd-wa" data-date="${date}" data-ev="${ev}" style="font-size:0.75rem;padding:6px 10px;">Send on WhatsApp</button>`:''}
-          ${d&&!past?`<button type="button" class="ghost fd-send" data-date="${date}" data-ev="${ev}" style="font-size:0.75rem;padding:6px 10px;">Send on Telegram now</button>`:''}
+          ${d&&!past&&!outside?`<button type="button" class="ghost fd-send" data-date="${date}" data-ev="${ev}" style="font-size:0.75rem;padding:6px 10px;">Send on Telegram now</button>`:''}
           <span style="font-size:0.76rem;">${status}</span>
         </div>${payBox}`;
     };
@@ -4558,9 +4569,16 @@ async function loadFridayDuty(){
     }));
     list.querySelectorAll('.fd-sel').forEach(sel=> sel.addEventListener('change', async ()=>{
       const date=sel.dataset.date, ev=sel.dataset.ev;
+      let body={doctorEmail:sel.value};
+      if(sel.value==='__outside'){
+        const name=(prompt('Outside doctor: name (e.g. Dr. Ahmed Ali)')||'').trim();
+        if(!name){ loadFridayDuty(); return; }
+        const phone=(prompt('Their WhatsApp number (optional, e.g. 01012345678)')||'').trim();
+        body={outsideName:name, outsidePhone:phone};
+      }
       try{
         const r = sel.value
-          ? await fetch(`${BACKEND_URL}/api/friday-duty/${date}${q(ev)}`,{method:'PUT',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({doctorEmail:sel.value})})
+          ? await fetch(`${BACKEND_URL}/api/friday-duty/${date}${q(ev)}`,{method:'PUT',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify(body)})
           : await fetch(`${BACKEND_URL}/api/friday-duty/${date}${q(ev)}`,{method:'DELETE',headers:authHeader()});
         const b=await r.json().catch(()=>({}));
         if(!r.ok) throw new Error(b.error||`Server error ${r.status}`);
@@ -8549,7 +8567,7 @@ async function calculatePayroll(){
     adjRows.forEach(a=>{ const rl = matchPayrollRule(a.doctor_name) || PAYROLL_RULES.find(r=> r.label === a.doctor_name); const k = rl ? rl.label : a.doctor_name; adjByKey[k] = (adjByKey[k] || 0) + parseFloat(a.amount || 0); });
     renderPayrollAdjustments(adjRows, fromVal, toVal);
     // Friday event pay + transport typed on the Friday duty page: added to the doctor it was paid to. Partners get nothing unless an amount is typed for them.
-    const eventByKey = {}, eventUnmatched = {};
+    const eventByKey = {}, eventUnmatched = {}, eventOutside = {};
     try{
       const er = await fetch(`${BACKEND_URL}/api/friday-duty`, { headers: authHeader() });
       if(er.ok){
@@ -8560,7 +8578,9 @@ async function calculatePayroll(){
           const amt = (Number(d.pay_amount) || 0) + (Number(d.transport_amount) || 0);
           if(day < fromVal || day > toVal || !(amt > 0)) return;
           const who = d.paid_to_name || d.doctor_name || '';
-          const rl = matchPayrollRule(who) || PAYROLL_RULES.find(r=> r.label === who);
+          const toOutside = /^outside:/.test(String(d.doctor_email||'')) && who === d.doctor_name;
+          if(toOutside) eventOutside[who] = true;
+          const rl = toOutside ? null : (matchPayrollRule(who) || PAYROLL_RULES.find(r=> r.label === who));
           if(rl) eventByKey[rl.label] = (eventByKey[rl.label] || 0) + amt;
           else eventUnmatched[who || '?'] = (eventUnmatched[who || '?'] || 0) + amt;
         });
@@ -8803,7 +8823,7 @@ async function calculatePayroll(){
     // Doctors with Friday event pay but no pay rule (e.g. a new hire): still show them, with the event pay only.
     Object.keys(eventUnmatched).forEach(n=>{
       const amt = eventUnmatched[n];
-      rows.push({ doctorName: n, revenue: 0, sessionCount: 0, basePay: amt, formula: `${Math.round(amt).toLocaleString()} Friday event pay only (no pay rule set yet)`, isPartner: false, ownItems: null, collected: 0, excluded: 0, excludedItems: [], splitAdj: 0 });
+      rows.push({ doctorName: n, revenue: 0, sessionCount: 0, basePay: amt, formula: eventOutside[n] ? `${Math.round(amt).toLocaleString()} Friday event pay · outside doctor` : `${Math.round(amt).toLocaleString()} Friday event pay only (no pay rule set yet)`, isPartner: false, ownItems: null, collected: 0, excluded: 0, excludedItems: [], splitAdj: 0 });
       totalPayout += amt;
     });
     const netProfitBeforeInvestment = totalRevenue - totalExpenses - totalPayout;
@@ -8816,7 +8836,7 @@ async function calculatePayroll(){
     });
 
     el('payrollStatus').textContent = '';
-    if(Object.keys(eventUnmatched).length) el('payrollWarnings').insertAdjacentHTML('beforeend', `<div style="background:#fbf0e0;border:1px solid #d9a441;border-radius:var(--radius);padding:10px 12px;margin-bottom:12px;font-size:0.8rem;"><b>ℹ️ Friday event pay only:</b> no pay rule yet for ${Object.keys(eventUnmatched).map(n=> escapeHtml(n) + ' (' + Math.round(eventUnmatched[n]).toLocaleString() + ' EGP)').join(', ')}. They are listed in the table with the event pay only. Add a pay rule in Settings > Clinic > Doctor pay rules to include their sessions too.</div>`);
+    if(Object.keys(eventUnmatched).some(n=> !eventOutside[n])) el('payrollWarnings').insertAdjacentHTML('beforeend', `<div style="background:#fbf0e0;border:1px solid #d9a441;border-radius:var(--radius);padding:10px 12px;margin-bottom:12px;font-size:0.8rem;"><b>ℹ️ Friday event pay only:</b> no pay rule yet for ${Object.keys(eventUnmatched).filter(n=> !eventOutside[n]).map(n=> escapeHtml(n) + ' (' + Math.round(eventUnmatched[n]).toLocaleString() + ' EGP)').join(', ')}. They are listed in the table with the event pay only. Add a pay rule in Settings > Clinic > Doctor pay rules to include their sessions too.</div>`);
     const fmt = n => (n || 0).toLocaleString(undefined, {maximumFractionDigits: 0});
     el('payrollSummary').innerHTML = `
       <div style="display:flex;justify-content:space-between;padding:3px 0;"><span style="color:#5b6863;">Total revenue collected</span><strong>${fmt(totalRevenue)} EGP</strong></div>
