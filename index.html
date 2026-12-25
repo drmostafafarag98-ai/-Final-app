@@ -1511,6 +1511,11 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:20px;">
         <div style="font-size:0.78rem;color:#5b6863;margin-bottom:10px;">Pick who covers the event each Friday. The doctor gets a Telegram reminder 3 days before (Tuesday, 9 AM). The doctor must have linked Telegram. Owner only.</div>
         <div id="fridayDutyMsg" style="font-size:0.8rem;color:var(--danger);margin-bottom:8px;"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:0.78rem;color:#5b6863;">
+          <span>Add a past Friday:</span>
+          <input type="text" inputmode="none" id="fdPastDate" placeholder="Pick a date" style="width:140px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:0.82rem;">
+          <button type="button" class="ghost" id="fdPastAdd" style="font-size:0.78rem;padding:7px 12px;">Add</button>
+        </div>
         <div id="fridayDutyList"></div>
       </div>
 
@@ -4164,6 +4169,20 @@ async function fdSendWhatsApp(date, data, ev){
   try{ await fetch(`${BACKEND_URL}/api/friday-duty/${date}/whatsapp-sent${ev==='main'?'':'?event='+ev}`,{method:'POST',headers:authHeader()}); }catch(e){}
   setTimeout(()=>{ loadFridayDuty(); fdCheckBanner(); }, 800);
 }
+// A past Friday that nobody was assigned to (so it is not listed): show it so a doctor and the pay can be entered.
+(function(){
+  const inp=el('fdPastDate'), btn=el('fdPastAdd'); if(!inp || !btn) return;
+  makeDateInputCustom('fdPastDate');
+  btn.addEventListener('click', ()=>{
+    const v=inp.value;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){ alert('Pick a date first.'); return; }
+    if(new Date(v+'T12:00:00Z').getUTCDay()!==5){ alert('That date is not a Friday.'); return; }
+    const today=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});
+    if(v>=today){ alert('That Friday is not in the past. It is already in "Coming Fridays".'); return; }
+    window.__fdExtraPast=[...new Set([...(window.__fdExtraPast||[]), v])];
+    inp.value=''; loadFridayDuty();
+  });
+})();
 // Floating reminder for the owner: a Friday is within 3 days and WhatsApp was not sent yet.
 async function fdCheckBanner(){
   let bar=document.getElementById('fdBanner');
@@ -4554,7 +4573,7 @@ async function loadFridayDuty(){
         ${row(date,'main')}${two?row(date,'football'):''}${two&&three?row(date,'football2'):''}</div>`;
     };
     // Past Fridays that had someone on duty, newest first, so the pay can be entered after the event.
-    const pastDates=[...new Set([...Object.keys(maps.main),...Object.keys(maps.football),...Object.keys(maps.football2)])].filter(dt=>dt<todayC).sort().reverse();
+    const pastDates=[...new Set([...Object.keys(maps.main),...Object.keys(maps.football),...Object.keys(maps.football2),...(window.__fdExtraPast||[])])].filter(dt=>dt<todayC).sort().reverse();
     const pastHtml=pastDates.length?`<details open style="margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;font-size:0.85rem;margin-bottom:8px;">Past Fridays (${pastDates.length}) — enter pay and transport</summary>${pastDates.map(dayCard).join('')}</details>`:'';
     list.innerHTML=sumHtml+pastHtml+`<div style="font-weight:700;font-size:0.85rem;margin:6px 0 8px;">Coming Fridays</div>`+fdNextFridays(26).map(dayCard).join('');
     const q=ev=> ev==='main' ? '' : '?event='+ev;
