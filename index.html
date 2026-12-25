@@ -2478,12 +2478,15 @@ const RX_FOOTER_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABXgAAA
 
 // Open WhatsApp: on Android, ask the phone/tablet to open the installed WhatsApp app
 // (falls back to the normal wa.me page, i.e. WhatsApp Web, if no app is installed).
+// wa.me redirects to api.whatsapp.com and re-encodes the text on the way, which turns emoji into "�".
+// So every message link goes straight to api.whatsapp.com/send.
 function waAppUrl(u){
   try{
-    if(!/Android/i.test(navigator.userAgent)) return u;
     const m = /^https:\/\/wa\.me\/([^?#]*)(?:\?text=(.*))?$/.exec(u);
     if(!m) return u;
-    return 'intent://send?phone=' + m[1] + (m[2] ? '&text=' + m[2] : '') + '#Intent;scheme=whatsapp;S.browser_fallback_url=' + encodeURIComponent(u) + ';end';
+    const api = 'https://api.whatsapp.com/send?phone=' + m[1] + (m[2] ? '&text=' + m[2] : '');
+    if(!/Android/i.test(navigator.userAgent)) return api;
+    return 'intent://send?phone=' + m[1] + (m[2] ? '&text=' + m[2] : '') + '#Intent;scheme=whatsapp;S.browser_fallback_url=' + encodeURIComponent(api) + ';end';
   }catch(e){ return u; }
 }
 document.addEventListener('click', (e)=>{
