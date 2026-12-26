@@ -4955,10 +4955,31 @@ function renderActivePackagesIn(P){
           <span style="font-weight:600;font-size:0.88rem;">${escapeHtml(p.patient_name)}</span>
           <span style="font-size:0.75rem;color:#5b6863;">${p.used_sessions} of ${p.total_sessions} used · <strong style="color:${leftColor};">${left} left</strong></span>
         </div>
-        <div style="font-size:0.75rem;color:#5b6863;margin-top:2px;">${phone}${pkgStartDay(p) ? ` · started ${escapeHtml(fmtD(pkgStartDay(p)))}` : ''}${lastVisit(p) ? ` · last visit ${escapeHtml(fmtD(lastVisit(p)))}` : ''}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px;">
+          <div style="font-size:0.75rem;color:#5b6863;">${phone}${pkgStartDay(p) ? ` · started ${escapeHtml(fmtD(pkgStartDay(p)))}` : ''}${lastVisit(p) ? ` · last visit ${escapeHtml(fmtD(lastVisit(p)))}` : ''}</div>
+          ${p.patient_phone && left > 0 ? `<button type="button" class="ghost pkgGraceWa" data-name="${escapeHtml(p.patient_name||'')}" data-phone="${escapeHtml(p.patient_phone)}" data-left="${left}" style="flex:none;font-size:0.74rem;padding:6px 10px;">WhatsApp: finish package</button>` : ''}
+        </div>
       </div>`;
     }).join('');
 }
+// Old package, sessions still left: WhatsApp with the grace-period message (Settings > Clinic > Messages can change the text).
+// Deadline: 31 December in the last two weeks of the year, otherwise 7 days from today.
+function pkgGraceDeadline(){
+  const now = new Date(new Date().toLocaleString('en-US', {timeZone:'Africa/Cairo'}));
+  const yearEnd = new Date(now.getFullYear(), 11, 31);
+  const d = (yearEnd - now) / 86400000 <= 14 ? yearEnd : new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+  return d.toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'long'});
+}
+document.addEventListener('click', e=>{
+  const b = e.target.closest && e.target.closest('.pkgGraceWa'); if(!b) return;
+  const n = parseInt(b.dataset.left, 10) || 1;
+  const words = ['','one','two','three','four','five','six','seven','eight','nine','ten'];
+  const left = `${words[n] || n} session${n === 1 ? '' : 's'}`;
+  const custom = (CLINIC.templates || {}).package_grace;
+  const tpl = custom && custom.trim() ? custom : CLINIC_TEMPLATE_DEFAULTS.package_grace;
+  const text = clinicFill(tpl, Object.assign(clinicVars(b.dataset.name), { left, sessions: n === 1 ? 'session' : 'sessions', deadline: pkgGraceDeadline() }));
+  window.open(waAppUrl(`https://wa.me/${normalizeEgyptPhoneForWhatsApp(b.dataset.phone)}?text=${encodeURIComponent(text)}`), '_blank');
+});
 document.addEventListener('click', e=>{
   const b = e.target.closest && e.target.closest('.pkgRangeChip'); if(!b) return;
   pkgRange.kind = b.dataset.r;
@@ -11829,11 +11850,13 @@ const CLINIC_TEMPLATE_DEFAULTS = {
   recovery_session_policy: `[Owner: write your recovery session policy in Settings > Clinic > Messages, then send again]`,
   instapay_payment: `{amount_line}{instapay_url}\nClick the link to send money to\n{instapay_handle}\nPowered by InstaPay\n\nPlease send a screenshot of the payment once done.`,
   intake_form: `Welcome to {clinic}!\n\nBefore your visit on {date} at {time}, please fill in this short form so we can prepare for you:\n\n{intake}\n\nThank you.`,
+  package_grace: `Hi {name},\n\nWe hope you're doing well! 💙\n\nOur records show that you still have {left} remaining in your package with us. As it has been a while since your last visit, this package has passed its validity period.\n\nAs a gesture of goodwill, we're happy to offer you a grace period until {deadline} to use your remaining {sessions}. After this date, any unused sessions will expire.\n\nPlease reply with the day and time that suit you, and we'll book it for you right away.\n\nWe look forward to seeing you soon,\n{clinic}`,
   package_last_session: `Hi {name},\n\nThis was your last session in your current package. We hope you're feeling much better! 🌿\n\nIf you have a moment, we'd really appreciate a quick Google review, it helps other patients find us:\n{review}\n\nTake care,\n{clinic}`
 };
 const CLINIC_TEMPLATE_LABELS = {
   confirmation: 'Confirmation (with policy)', elevator: 'Directions / elevator', package_policy: 'Package validity & refund policy',
-  recovery_session_policy: 'Recovery session policy', instapay_payment: 'InstaPay payment', intake_form: 'Patient intake form', package_last_session: 'Last session in package'
+  recovery_session_policy: 'Recovery session policy', instapay_payment: 'InstaPay payment', intake_form: 'Patient intake form', package_last_session: 'Last session in package',
+  package_grace: 'Old package: grace period (WhatsApp button in Active packages; {left} = "two sessions", {deadline} = last day)'
 };
 function clinicBuild(key, name, dateStrEn, timeStrEn, elevatorCode, extra){
   const custom = (CLINIC.templates || {})[key];
