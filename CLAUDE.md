@@ -33,6 +33,11 @@ only for the app owner's account (SHA-256 of their email in `ADMIN_EMAIL_SHA256`
 |---|---|---|---|
 | PHYSIOHUB (Physio Hub) | 2026-12-12 | 14 | 2026-12-26 |
 
+## Staff offers (secret)
+Job offers sent to doctors (salary etc.): hold the مُسَاعِد logo 2 s → clinic owner gets "🔒 Staff offers"
+(app owner: button at the bottom of "Musaed clinics"). Stored on the clinic's server, `booking_settings` row id 7,
+owner-only `/api/staff-offers`. Never put offer text or salaries in this repo (it is public).
+
 ## Staff pay notes (Empower)
 - Dr. Sherif: fixed 3,500 + 500 KPIs + 50 per hour (counted per session). He gets fixed + KPIs every month,
   even with no sessions on the schedule. Pay rule: "Fixed monthly + amount per session", KPIs 500,

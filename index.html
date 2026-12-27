@@ -16857,12 +16857,93 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       + '<div style="padding:12px 16px;"><div style="display:flex;gap:8px;margin-bottom:12px;">' + stat(T('Clinics', 'العيادات'), codes.length) + stat(T('On trial', 'في التجربة'), onTrial) + stat(T('To collect', 'تتحصّل'), toCollect, true) + '</div>' + cards
       + '<div style="font-size:.74rem;color:#8a938e;margin-top:6px;">' + T('A clinic paid? Tell Claude and its next date gets set.', 'عيادة دفعت؟ قول لـ Claude وهو يظبط ميعادها الجاي.') + '</div></div>');
   }
+  // ---- Staff offers (secret, clinic owner only): job offers sent to doctors, stored on the clinic's server ----
+  var offers = null;
+  function isOwner(){ var d = doc(); return !!(d && d.role === 'owner' && d.status === 'approved'); }
+  async function offersApi(method, body){
+    var r = await fetch(BACKEND_URL + '/api/staff-offers', { method: method, headers: Object.assign({ 'Content-Type': 'application/json' }, authHeader()), body: body ? JSON.stringify(body) : undefined });
+    var j = await r.json().catch(function(){ return {}; });
+    if(!r.ok) throw new Error(j.error || ('Server error ' + r.status));
+    return j.offers || [];
+  }
+  function offerHead(title, back){
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid #eee;">'
+      + (back ? '<button type="button" id="ofBack" style="border:0;background:none;color:#1f5c56;font-weight:700;cursor:pointer;padding:0;">‹ ' + T('Back', 'رجوع') + '</button>' : '')
+      + '<b>🔒 ' + esc(title) + '</b>' + closeBtn() + '</div>';
+  }
+  async function openOffers(){
+    if(!isOwner()) return;
+    sheetShell('offersSheet', offerHead(T('Staff offers', 'عروض الشغل')) + '<div style="padding:16px;color:#5b6863;">' + T('Loading…', 'بيحمّل…') + '</div>');
+    try{ offers = await offersApi('GET'); }catch(e){ sheetShell('offersSheet', offerHead(T('Staff offers', 'عروض الشغل')) + '<div style="padding:16px;color:#8f1d14;">' + esc(e.message) + '</div>'); return; }
+    renderOffers();
+  }
+  function renderOffers(){
+    var list = (offers || []).slice().sort(function(a, b){ return String(b.created_at).localeCompare(String(a.created_at)); });
+    var o = sheetShell('offersSheet', offerHead(T('Staff offers', 'عروض الشغل'))
+      + '<div style="padding:12px 16px;">'
+      + '<div style="font-size:.76rem;color:#8a938e;margin-bottom:10px;">' + T('Only you (the clinic owner) can see this page.', 'الصفحة دي بتظهر لصاحب العيادة بس.') + '</div>'
+      + (list.length ? list.map(function(x){ return '<button type="button" class="ofItem" data-id="' + esc(x.id) + '" style="display:block;width:100%;text-align:start;border:1px solid #e2ddd1;border-radius:12px;background:#fff;padding:10px 12px;margin-bottom:8px;cursor:pointer;font:inherit;color:inherit;"><b>' + esc(x.name) + '</b><div style="font-size:.76rem;color:#5b6863;">' + (x.start ? T('Starts ', 'تبدأ ') + esc(nice(x.start)) + ' · ' : '') + T('Saved ', 'اتسجل ') + esc(nice(x.created_at)) + '</div></button>'; }).join('')
+        : '<div style="color:#5b6863;margin-bottom:10px;">' + T('No offers saved yet.', 'لسه مفيش عروض متسجلة.') + '</div>')
+      + '<button type="button" id="ofNew" style="width:100%;min-height:42px;border:0;border-radius:12px;background:#1f5c56;color:#fff;font-weight:700;cursor:pointer;">+ ' + T('New offer', 'عرض جديد') + '</button></div>');
+    o.querySelector('#ofNew').onclick = function(){ editOffer(null); };
+    o.querySelectorAll('.ofItem').forEach(function(b){ b.onclick = function(){ viewOffer(b.dataset.id); }; });
+  }
+  function findOffer(id){ return (offers || []).filter(function(x){ return x.id === id; })[0]; }
+  function viewOffer(id){
+    var x = findOffer(id); if(!x) return renderOffers();
+    var o = sheetShell('offersSheet', offerHead(x.name, true)
+      + '<div style="padding:12px 16px;">'
+      + (x.start ? '<div style="font-size:.8rem;color:#5b6863;margin-bottom:8px;">' + T('Starts ', 'تبدأ ') + esc(nice(x.start)) + '</div>' : '')
+      + '<div style="white-space:pre-wrap;border:1px solid #e2ddd1;border-radius:12px;padding:12px;background:#faf8f3;font-size:.84rem;">' + esc(x.text) + '</div>'
+      + '<div style="display:flex;gap:8px;margin-top:12px;">'
+      + '<button type="button" id="ofCopy" style="flex:1;min-height:40px;border:0;border-radius:12px;background:#1f5c56;color:#fff;font-weight:700;cursor:pointer;">' + T('Copy', 'نسخ') + '</button>'
+      + '<button type="button" id="ofEdit" style="flex:1;min-height:40px;border:1px solid #1f5c56;border-radius:12px;background:#fff;color:#1f5c56;font-weight:700;cursor:pointer;">' + T('Edit', 'تعديل') + '</button>'
+      + '<button type="button" id="ofDel" style="min-height:40px;border:1px solid #e0b4ae;border-radius:12px;background:#fff;color:#8f1d14;padding:0 12px;cursor:pointer;">' + T('Delete', 'مسح') + '</button></div></div>');
+    o.querySelector('#ofBack').onclick = renderOffers;
+    o.querySelector('#ofCopy').onclick = async function(){ var b = this; try{ await navigator.clipboard.writeText(x.text); b.textContent = T('Copied ✓', 'اتنسخ ✓'); }catch(e){ prompt(T('Copy this text:', 'انسخ النص:'), x.text); } };
+    o.querySelector('#ofEdit').onclick = function(){ editOffer(x.id); };
+    o.querySelector('#ofDel').onclick = async function(){
+      if(!confirm(T('Delete the offer for ', 'تمسح عرض ') + x.name + '?')) return;
+      try{ offers = await offersApi('PUT', { offers: offers.filter(function(y){ return y.id !== x.id; }) }); renderOffers(); }catch(e){ alert(e.message); }
+    };
+  }
+  function editOffer(id){
+    var x = id ? findOffer(id) : null;
+    var inp = 'width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #e2ddd1;border-radius:10px;font:inherit;margin-bottom:10px;';
+    var o = sheetShell('offersSheet', offerHead(x ? T('Edit offer', 'تعديل العرض') : T('New offer', 'عرض جديد'), true)
+      + '<div style="padding:12px 16px;">'
+      + '<label style="font-size:.76rem;font-weight:700;color:#5b6863;">' + T('Doctor name', 'اسم الدكتور') + '</label><input id="ofName" type="text" placeholder="Dr. …" style="' + inp + '" value="' + esc(x ? x.name : '') + '">'
+      + '<label style="font-size:.76rem;font-weight:700;color:#5b6863;">' + T('Start date (optional)', 'تاريخ البداية (اختياري)') + '</label><input id="ofStart" type="text" inputmode="none" placeholder="' + T('Pick a date', 'اختار التاريخ') + '" style="' + inp + '" value="' + esc(x ? x.start : '') + '">'
+      + '<label style="font-size:.76rem;font-weight:700;color:#5b6863;">' + T('Offer text', 'نص العرض') + '</label><textarea id="ofText" rows="14" style="' + inp + 'font-size:.82rem;">' + esc(x ? x.text : '') + '</textarea>'
+      + (!x && offers && offers.length ? '<button type="button" id="ofFromLast" style="border:0;background:none;color:#1f5c56;font-weight:700;cursor:pointer;padding:0 0 10px;font-size:.8rem;">' + T('Start from the last offer', 'ابدأ من آخر عرض') + '</button>' : '')
+      + '<div id="ofMsg" style="color:#8f1d14;font-size:.8rem;margin-bottom:6px;"></div>'
+      + '<button type="button" id="ofSave" style="width:100%;min-height:42px;border:0;border-radius:12px;background:#1f5c56;color:#fff;font-weight:700;cursor:pointer;">' + T('Save', 'حفظ') + '</button></div>');
+    try{ makeDateInputCustom('ofStart'); }catch(e){}
+    var fl = o.querySelector('#ofFromLast'); if(fl) fl.onclick = function(){ var last = offers.slice().sort(function(a, b){ return String(b.created_at).localeCompare(String(a.created_at)); })[0]; if(last) o.querySelector('#ofText').value = last.text; };
+    o.querySelector('#ofBack').onclick = function(){ x ? viewOffer(x.id) : renderOffers(); };
+    o.querySelector('#ofSave').onclick = async function(){
+      var name = o.querySelector('#ofName').value.trim(), text = o.querySelector('#ofText').value, start = o.querySelector('#ofStart').value;
+      var msg = o.querySelector('#ofMsg');
+      if(!name){ msg.textContent = T('Write the doctor\'s name.', 'اكتب اسم الدكتور.'); return; }
+      if(!text.trim()){ msg.textContent = T('Write the offer text.', 'اكتب نص العرض.'); return; }
+      this.disabled = true; this.textContent = T('Saving…', 'بيحفظ…');
+      var item = { id: x ? x.id : (Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), name: name, start: start, text: text, created_at: x ? x.created_at : '' };
+      var next = x ? offers.map(function(y){ return y.id === x.id ? item : y; }) : offers.concat([item]);
+      try{ offers = await offersApi('PUT', { offers: next }); viewOffer(item.id); }
+      catch(e){ msg.textContent = e.message; this.disabled = false; this.textContent = T('Save', 'حفظ'); }
+    };
+  }
+  // Hold the logo 2 s: the app owner gets the Musaed clinics page (with a Staff offers button); any other clinic owner gets Staff offers.
+  async function openSecret(){
+    if(await isAdmin()){ await openClinics(); var s = document.getElementById('clinicsAdminSheet'); var box = s && s.querySelector('div > div'); if(box && !box.querySelector('#ofOpen')){ var b = document.createElement('button'); b.type = 'button'; b.id = 'ofOpen'; b.textContent = '🔒 ' + T('Staff offers', 'عروض الشغل'); b.style.cssText = 'display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:42px;border:1px solid #1f5c56;border-radius:12px;background:#fff;color:#1f5c56;font-weight:700;cursor:pointer;'; b.onclick = openOffers; box.appendChild(b); } return; }
+    if(isOwner()) openOffers();
+  }
   function wireLogo(){
     var logo = document.querySelector('header h1.logo-shimmer'); if(!logo || logo._hold) return;
     logo._hold = true;
     logo.style.webkitTouchCallout = 'none'; logo.style.userSelect = 'none'; logo.style.webkitUserSelect = 'none';
     var timer = null;
-    function start(){ clearTimeout(timer); timer = setTimeout(function(){ timer = null; openClinics(); }, 2000); }
+    function start(){ clearTimeout(timer); timer = setTimeout(function(){ timer = null; openSecret(); }, 2000); }
     function stop(){ clearTimeout(timer); timer = null; }
     logo.addEventListener('touchstart', start, { passive: true });
     logo.addEventListener('mousedown', start);
