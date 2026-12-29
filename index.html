@@ -17247,7 +17247,17 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     var b = $(id); if(b) b.addEventListener('click', function(){ nextAsSheet = true; }, true);
   });
   function isOpen(){ return document.body.classList.contains('doc-sheet'); }
+  // Popups left open under it (calendar day, patients grid, patient details, summary…) are closed, so the page is all you see.
+  var POPUPS = ['noteExpandOverlay', 'dayScheduleOverlay', 'doctorPatientsGridOverlay', 'patientDetailOverlay', 'patientSummaryOverlay', 'unpaidListOverlay', 'intakeListOverlay', 'quickBookOverlay'];
+  function closePopups(){
+    POPUPS.forEach(function(id){
+      var o = $(id); if(!o || getComputedStyle(o).display === 'none') return;
+      if(id === 'noteExpandOverlay'){ try{ noteExpandFlushSave(); }catch(e){} }
+      o.style.display = 'none';
+    });
+  }
   function open(){
+    closePopups();
     document.body.classList.add('doc-sheet');
     var dv = $('documentationView'); dv.style.display = 'block'; dv.scrollTop = 0;
     var n = $('patientName'); $('docSheetTitle').textContent = (n && n.value.trim()) || 'Patient';
