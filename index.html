@@ -7606,11 +7606,17 @@ async function callDoctorCheckinEndpoint(){
   let res = null;
   for(let attempt = 1; attempt <= maxAttempts; attempt++){
     try{
-      res = await fetch(`${BACKEND_URL}/api/doctors/checkin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader() },
-        body: JSON.stringify({ name: clinicianName || undefined })
-      });
+      // Never wait forever: after 25 s give up on this try (shows "Connecting…" and retries, then an error).
+      const ac = typeof AbortController === 'function' ? new AbortController() : null;
+      const tm = ac ? setTimeout(()=> ac.abort(), 25000) : null;
+      try{
+        res = await fetch(`${BACKEND_URL}/api/doctors/checkin`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeader() },
+          body: JSON.stringify({ name: clinicianName || undefined }),
+          signal: ac ? ac.signal : undefined
+        });
+      }finally{ if(tm) clearTimeout(tm); }
       lastErr = null;
       break;
     }catch(e){
@@ -7621,7 +7627,7 @@ async function callDoctorCheckinEndpoint(){
       }
     }
   }
-  if(lastErr) throw new Error('Could not reach the clinic server after several tries: ' + (lastErr.message || lastErr));
+  if(lastErr) throw new Error('Could not reach the clinic server after several tries (' + BACKEND_URL + '): ' + (lastErr.name === 'AbortError' ? 'no answer in 25 s' : (lastErr.message || lastErr)));
   if(!res.ok){
     const errText = await res.text();
     throw new Error(`Server error ${res.status}: ${errText.slice(0,200)}`);
