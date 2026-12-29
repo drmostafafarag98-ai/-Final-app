@@ -891,7 +891,22 @@ input,select,textarea{ border-radius:12px; }
 #noteExpandOverlay > div{ border-radius:24px !important; }
 #noteExpandTabBar{ padding:0 8px; gap:4px; }
 .note-expand-tab-btn{ border-radius:20px 20px 0 0 !important; }
-#noteExpandStartRecordingBtn, #noteExpandFollowupBtn{ height:52px; border-radius:16px !important; font-weight:700; }
+#noteExpandStartRecordingBtn{ height:52px; border-radius:16px !important; font-weight:700; }
+#noteExpandDateBtn{ align-self:flex-start; margin:0 0 8px !important; padding:6px 12px !important; }
+#noteExpandTiles > button{ display:flex; align-items:center; gap:8px; height:52px; border-radius:16px !important; font-weight:700; font-size:0.86rem; padding:0 12px; justify-content:flex-start; }
+#noteExpandTiles svg{ color:var(--maroon); flex-shrink:0; }
+#noteExpandHomeExBtn{ background:#eef6f3 !important; border-color:#cfe3dc !important; color:var(--maroon) !important; }
+#noteExpandTabActions{ position:sticky; bottom:-12px; background:var(--panel); padding:10px 0; margin-top:10px !important; border-top:1px solid var(--line); z-index:1; }
+#noteExpandSaveBtn{ height:50px; border-radius:16px !important; font-weight:700; }
+#noteExpandMoreBtn{ width:50px; height:50px; flex-shrink:0; border-radius:16px !important; padding:0; display:flex; align-items:center; justify-content:center; }
+/* PDF lives in the ⋯ menu when Save is shown (a session); on Summary it stays in the bar */
+#noteExpandSaveBtn[style*="block"] ~ #noteExpandDownloadPdfBtn{ display:none !important; }
+#noteExpandMoreMenu{ border:1px solid var(--line); border-radius:16px; overflow:hidden; background:#fff; margin-top:4px; flex-shrink:0; }
+#noteExpandMoreMenu button{ display:flex !important; width:100%; min-width:0 !important; flex:none !important; text-align:start; align-items:center; gap:8px; padding:12px 14px !important; border:0 !important; border-top:1px solid var(--line) !important; background:#fff !important; font-size:0.88rem !important; text-decoration:none !important; color:var(--ink, #1c2a28) !important; border-radius:0 !important; cursor:pointer; }
+#noteExpandMoreMenu > button:first-child{ border-top:0 !important; }
+#noteExpandMoreMenu button[style*="display: none"]{ display:none !important; }
+#noteExpandMoreMenu #noteExpandDeleteBtn{ color:var(--danger) !important; }
+#noteExpandMoreFileOps > div{ display:block !important; padding:0 !important; }
 #noteExpandTextarea{ border-radius:16px !important; background:#fbfaf6 !important; }
 @media (max-width:640px){
   #noteExpandOverlay{ padding:0 !important; align-items:flex-end !important; }
@@ -1886,8 +1901,8 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
         </div>
         <div id="noteExpandTabBar" style="display:flex;overflow-x:auto;border-bottom:1px solid var(--line);flex-shrink:0;"></div>
         <div style="padding:12px 16px;flex:1;overflow-y:auto;display:flex;flex-direction:column;min-height:0;">
-          <textarea id="noteExpandTextarea" style="flex:1;min-height:220px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.86rem;line-height:1.6;font-family:inherit;resize:vertical;"></textarea>
           <button type="button" id="noteExpandDateBtn" style="display:none;margin-top:6px;background:#eef6f3;border:1px solid #cfe3dc;color:#12363a;border-radius:999px;padding:4px 12px;font-size:0.8rem;font-weight:600;cursor:pointer;"></button>
+          <textarea id="noteExpandTextarea" style="flex:1;min-height:220px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.86rem;line-height:1.6;font-family:inherit;resize:vertical;"></textarea>
           <div id="noteExpandTabStatus" style="font-size:0.75rem;color:#8a938e;margin-top:6px;"></div>
           <div id="noteExpandImages" style="display:none;gap:8px;overflow-x:auto;margin-top:8px;padding-bottom:2px;flex-shrink:0;"></div>
           <div id="noteExpandMicStrip" style="display:none;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border-radius:999px;background:#fdecea;color:#b3261e;font-size:0.82rem;">
@@ -1896,11 +1911,20 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
             <span style="flex:1;">Recording — tap the mic again to stop</span>
             <button type="button" id="noteExpandMicCancelBtn" style="background:transparent;border:none;color:#b3261e;text-decoration:underline;cursor:pointer;font-size:0.8rem;">Cancel</button>
           </div>
+          <div id="noteExpandTiles" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;">
+            <button type="button" class="ghost" id="noteExpandFollowupBtn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Full page</span></button>
+            <button type="button" class="ghost" id="noteExpandHomeExBtn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/></svg><span>Home exercises</span></button>
+          </div>
           <div id="noteExpandTabActions" style="display:flex;gap:8px;margin-top:8px;align-items:center;">
             <button type="button" id="noteExpandMicBtn" title="Record a voice note — it's typed into this session" style="width:46px;height:46px;border-radius:50%;border:none;background:var(--maroon);color:#fff;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="22"/></svg></button>
             <button type="button" class="primary" id="noteExpandSaveBtn" style="flex:1;">💾 Save</button>
             <button type="button" class="ghost" id="noteExpandDownloadTxtBtn" style="display:none;flex:1;">Download .txt</button>
             <button type="button" class="ghost" id="noteExpandDownloadPdfBtn" style="display:none;flex:1;">Download PDF</button>
+            <button type="button" class="ghost" id="noteExpandMoreBtn" aria-label="More: PDF, merge, delete" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+          </div>
+          <div id="noteExpandMoreMenu" style="display:none;">
+            <button type="button" id="noteExpandMorePdf">📄 Download PDF</button>
+            <div id="noteExpandMoreFileOps"></div>
           </div>
         </div>
         <button type="button" class="primary" id="noteExpandGenerateBtn" style="display:none;margin:0 16px 12px;">✨ Open to generate the clinical note</button>
@@ -1913,16 +1937,12 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
           <input type="text" id="noteExpandNameMergeInput" list="knownPatientsList" placeholder="The misspelled name (e.g. how it was typed wrong)" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.82rem;margin-bottom:6px;">
           <button type="button" class="ghost" id="noteExpandNameMergeConfirmBtn" style="width:100%;font-size:0.82rem;">🔀 Bring their sessions in here</button>
         </div>
-        <div style="padding:0 16px 12px;display:flex;gap:8px;flex-wrap:wrap;">
+        <div id="noteExpandFileOps" style="padding:0 16px 12px;display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" id="noteExpandNameMergeBtn" style="flex:1;background:transparent;border:none;color:#5b6863;font-size:0.76rem;text-decoration:underline;cursor:pointer;min-width:140px;">🔀 Merge in a misspelled name</button>
           <button type="button" id="noteExpandMergeBtn" style="flex:1;background:transparent;border:none;color:#5b6863;font-size:0.76rem;text-decoration:underline;cursor:pointer;min-width:140px;">🔀 Merge with another file</button>
           <button type="button" id="noteExpandDeleteBtn" style="flex:1;background:transparent;border:none;color:var(--danger);font-size:0.76rem;text-decoration:underline;cursor:pointer;min-width:100px;">🗑️ Delete this file</button>
         </div>
         <div id="noteExpandActionStatus" style="font-size:0.75rem;color:#8a938e;padding:0 16px 8px;"></div>
-        <div style="padding:12px 16px;border-top:1px solid var(--line);">
-          <button type="button" class="ghost" id="noteExpandFollowupBtn" style="width:100%;">📝 Open full page (record, exercises, AI note)</button>
-          <button type="button" class="ghost" id="noteExpandHomeExBtn" style="width:100%;margin-top:8px;">🏠 Home exercises for the patient's link</button>
-        </div>
       </div>
     </div>
 
@@ -17168,6 +17188,29 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     render();
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+<script id="noteExpandMoreMenuJs">
+// Quick note window (layout A): ⋯ opens PDF / merge / delete.
+(function(){
+  function $(id){ return document.getElementById(id); }
+  var more = $('noteExpandMoreBtn'), menu = $('noteExpandMoreMenu'), ops = $('noteExpandFileOps');
+  if(!more || !menu) return;
+  if(ops) $('noteExpandMoreFileOps').appendChild(ops);
+  function close(){ menu.style.display = 'none'; more.setAttribute('aria-expanded', 'false'); }
+  more.addEventListener('click', function(e){
+    e.stopPropagation();
+    if(menu.style.display !== 'none'){ close(); return; }
+    var pdf = $('noteExpandDownloadPdfBtn'), save = $('noteExpandSaveBtn');
+    $('noteExpandMorePdf').style.display = (pdf && pdf.style.display !== 'none' && save && save.style.display !== 'none') ? '' : 'none';
+    menu.style.display = 'block'; more.setAttribute('aria-expanded', 'true');
+    setTimeout(function(){ menu.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 30);
+  });
+  $('noteExpandMorePdf').addEventListener('click', function(){ close(); var p = $('noteExpandDownloadPdfBtn'); if(p) p.click(); });
+  menu.addEventListener('click', function(e){ if(e.target.closest('button') && e.target.id !== 'noteExpandMorePdf') setTimeout(close, 0); });
+  document.addEventListener('click', function(e){ if(menu.style.display !== 'none' && !menu.contains(e.target) && e.target !== more) close(); });
+  var ov = $('noteExpandOverlay');
+  if(ov) new MutationObserver(function(){ if(ov.style.display === 'none') close(); }).observe(ov, { attributes: true, attributeFilter: ['style'] });
 })();
 </script>
 </body>
