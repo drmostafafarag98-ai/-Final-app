@@ -7680,14 +7680,18 @@ async function ensureGoogleAuth(){
   return null; // page is navigating away (or the request failed synchronously)
 }
 
+window.addEventListener('pageshow', function(){ authRequestInFlight = false; });
 async function doctorCheckIn(){
   lastGoogleAuthFailureReason = '';
+  if(!googleTokenClient) authRequestInFlight = false;
   setCheckinMessage('Opening Google sign-in…', '#5b6863');
   // Safari/iOS only allows the Google popup if it opens synchronously
   // inside the tap — any "await" before it makes Safari block it
   // (popup_failed_to_open). The client is pre-warmed at page load, so when
   // it is ready we call it right here, before any await.
-  if(googleTokenClient && !googleAccessToken && !authRequestInFlight){
+  // A tap always opens Google, even if an earlier try was left half-way (came back from Google with
+  // Back/swipe: the page is restored with authRequestInFlight still true and every tap did nothing).
+  if(googleTokenClient && !googleAccessToken){
     authRequestInFlight = true;
     try{
       googleTokenClient.requestAccessToken();
