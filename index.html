@@ -1440,7 +1440,16 @@ body.doc-sheet #docSheetBar{ display:flex; position:sticky; top:0; z-index:5; al
       </div>
 
       <div class="section-title collapsible-title" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M17 9V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/><path d="M13 12a2 2 0 1 0 0 4h7v-4Z"/></svg> Expenses <svg class="collapsible-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-left:auto;transition:transform 0.15s;"><polyline points="9 18 15 12 9 6"/></svg></div>
-      <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:20px;">
+      <div id="bankSmsBox" style="display:none;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="font-weight:700;font-size:0.92rem;">🏦 From the bank</div>
+            <div style="display:flex;gap:6px;"><button type="button" class="ghost" id="bankShowAll" style="font-size:0.75rem;padding:6px 10px;">Show handled</button><button type="button" class="ghost" id="bankConnectBtn" style="font-size:0.75rem;padding:6px 10px;">Connect a phone</button></div>
+          </div>
+          <div id="bankState" style="font-size:0.76rem;color:#5b6863;margin:4px 0 8px;"></div>
+          <div id="bankPair" style="display:none;border:1px dashed var(--line);border-radius:12px;padding:12px;margin-bottom:10px;font-size:0.8rem;line-height:1.6;"></div>
+          <div id="bankList"></div>
+        </div>
+        <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:20px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
           <input type="text" id="expenseDescInput" placeholder="What was it for?" style="flex:2;min-width:140px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
           <input type="number" id="expenseAmountInput" placeholder="Amount (EGP)" style="width:110px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
@@ -17262,6 +17271,114 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   $('docSheetClose').addEventListener('click', close);
   bd.addEventListener('click', close);
   var n = $('patientName'); if(n) n.addEventListener('input', function(){ if(isOpen()) $('docSheetTitle').textContent = n.value.trim() || 'Patient'; });
+})();
+</script>
+<script id="bankSmsJs">
+// "From the bank": payments the Musaed Bank phone app forwarded from the bank's SMS. Owner only.
+(function(){
+  function $(id){ return document.getElementById(id); }
+  function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  var data = null, showAll = false;
+  function owner(){ try{ return signedInDoctor && signedInDoctor.role === 'owner' && signedInDoctor.status === 'approved'; }catch(e){ return false; } }
+  function ymd(iso){ return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }); }
+  function when(iso){ return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Cairo' }); }
+  async function api(path, body){
+    var r = await fetch(BACKEND_URL + path, body ? { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeader()), body: JSON.stringify(body) } : { headers: authHeader() });
+    var j = await r.json().catch(function(){ return {}; });
+    if(!r.ok) throw new Error(j.error || ('Server error ' + r.status));
+    return j;
+  }
+  async function load(){
+    var box = $('bankSmsBox'); if(!box) return;
+    if(!owner()){ box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    try{ data = await api('/api/bank-sms'); }catch(e){ $('bankState').textContent = 'Could not load: ' + e.message; $('bankList').innerHTML = ''; return; }
+    $('bankState').textContent = data.paired ? ('Phone connected' + (data.lastAt ? ' · last heard ' + when(data.lastAt) : ' · waiting for the first message')) : 'No phone connected yet. Tap "Connect a phone" to set up Dr. Youssef\u2019s phone.';
+    $('bankConnectBtn').textContent = data.paired ? 'Phone settings' : 'Connect a phone';
+    render();
+  }
+  function render(){
+    var items = (data && data.items || []).filter(function(x){ return showAll ? x.status !== 'auto' || x.dir === 'in' : x.status === 'new'; });
+    $('bankShowAll').textContent = showAll ? 'Only to review' : 'Show handled';
+    if(!items.length){ $('bankList').innerHTML = '<div style="font-size:0.8rem;color:#8a938e;">' + (showAll ? 'Nothing yet.' : 'Nothing to review \u2713') + '</div>'; return; }
+    $('bankList').innerHTML = items.slice(0, 60).map(function(x){
+      var badge = x.dir === 'in' ? '<span style="color:#1b8a4a;font-weight:700;">in</span>' : (x.dir === 'out' ? '<span style="color:var(--danger);font-weight:700;">out</span>' : '<span style="color:#8a938e;">?</span>');
+      var done = x.status !== 'new' ? '<span style="font-size:0.72rem;color:#8a938e;">' + esc(x.status === 'done' ? 'Recorded' + (x.note ? ' · ' + x.note : '') : (x.status === 'ignored' ? 'Ignored' : 'Not a payment')) + '</span>' : '';
+      return '<div data-id="' + esc(x.id) + '" style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:var(--paper);">'
+        + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;"><b style="font-size:0.95rem;">' + (x.amount != null ? Number(x.amount).toLocaleString('en-US') + ' EGP' : 'Amount?') + ' ' + badge + '</b><span style="font-size:0.74rem;color:#5b6863;">' + esc(when(x.at)) + '</span></div>'
+        + '<div style="font-size:0.76rem;color:#5b6863;margin:4px 0 6px;white-space:pre-wrap;" dir="auto">' + esc(x.body) + '</div>'
+        + (x.status === 'new' ? '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="ghost" data-act="expense" style="font-size:0.78rem;padding:7px 10px;">Expense</button><button type="button" class="ghost" data-act="wd" style="font-size:0.78rem;padding:7px 10px;">Doctor withdrawal</button><button type="button" class="ghost" data-act="ignore" style="font-size:0.78rem;padding:7px 10px;color:#5b6863;">Ignore (already recorded / not clinic)</button></div><div class="bankForm"></div>'
+          : '<div style="display:flex;justify-content:space-between;align-items:center;">' + done + '<button type="button" data-act="undo" style="border:0;background:none;color:var(--maroon);font-size:0.74rem;text-decoration:underline;cursor:pointer;">Back to review</button></div>')
+        + '</div>';
+    }).join('');
+  }
+  function item(id){ return (data.items || []).filter(function(x){ return x.id === id; })[0]; }
+  async function mark(id, status, note){ await api('/api/bank-sms/' + encodeURIComponent(id), { status: status, note: note || '' }); var x = item(id); if(x){ x.status = status; x.note = note || ''; } render(); }
+  function inp(st){ return 'padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:0.82rem;' + (st || ''); }
+  $('bankList') && $('bankList').addEventListener('click', async function(e){
+    var b = e.target.closest('[data-act]'); if(!b) return;
+    var card = b.closest('[data-id]'), id = card.dataset.id, x = item(id), form = card.querySelector('.bankForm'), act = b.dataset.act;
+    if(act === 'ignore'){ try{ await mark(id, 'ignored'); }catch(err){ alert(err.message); } return; }
+    if(act === 'undo'){ try{ await mark(id, 'new'); }catch(err){ alert(err.message); } return; }
+    if(act === 'expense'){
+      form.innerHTML = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;"><input type="text" class="bkDesc" placeholder="What was it for? (e.g. Internet)" style="' + inp('flex:2;min-width:150px;') + '"><input type="number" class="bkAmt" value="' + esc(x.amount) + '" style="' + inp('width:100px;') + '"><button type="button" class="primary bkGo" style="font-size:0.8rem;">Save expense</button></div><div style="font-size:0.72rem;color:#8a938e;margin-top:4px;">Saved as InstaPay, dated ' + esc(ymd(x.at)) + '.</div>';
+      form.querySelector('.bkDesc').focus();
+      form.querySelector('.bkGo').onclick = async function(){
+        var d = form.querySelector('.bkDesc').value.trim(), a = parseFloat(form.querySelector('.bkAmt').value);
+        if(!d || !a){ alert('Write what it was for and the amount.'); return; }
+        this.disabled = true;
+        try{ await api('/api/expenses', { description: d, amount: a, expenseDate: ymd(x.at), paymentMethod: 'instapay' }); await mark(id, 'done', 'Expense: ' + d); try{ loadExpenses(); }catch(_){} }
+        catch(err){ alert(err.message); this.disabled = false; }
+      };
+      return;
+    }
+    if(act === 'wd'){
+      var ws = $('withdrawalDoctorSelect');
+      if(ws && ws.options.length < 2 && typeof populateWithdrawalDoctorSelect === 'function'){ try{ await populateWithdrawalDoctorSelect(); }catch(_){} }
+      var opts = Array.prototype.map.call((ws || {}).options || [], function(o){ return o.value ? '<option value="' + esc(o.value) + '">' + esc(o.textContent) + '</option>' : ''; }).join('');
+      form.innerHTML = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;"><select class="bkDoc" style="' + inp('flex:1;min-width:140px;') + '"><option value="">Pick the doctor…</option>' + opts + '</select><input type="number" class="bkAmt" value="' + esc(x.amount) + '" style="' + inp('width:100px;') + '"><button type="button" class="primary bkGo" style="font-size:0.8rem;">Save withdrawal</button></div><div style="font-size:0.72rem;color:#8a938e;margin-top:4px;">Taken off this doctor\u2019s pay in Payroll (InstaPay, ' + esc(ymd(x.at)) + ').</div>';
+      form.querySelector('.bkGo').onclick = async function(){
+        var d = form.querySelector('.bkDoc').value, a = parseFloat(form.querySelector('.bkAmt').value);
+        if(!d || !a){ alert('Pick the doctor and the amount.'); return; }
+        this.disabled = true;
+        try{ await api('/api/doctor-withdrawals', { doctorName: d, amount: a, paymentMethod: 'instapay', withdrawalDate: ymd(x.at), note: 'From bank SMS' }); await mark(id, 'done', 'Withdrawal: ' + d); try{ loadWithdrawals(); }catch(_){} }
+        catch(err){ alert(err.message); this.disabled = false; }
+      };
+    }
+  });
+  $('bankShowAll') && ($('bankShowAll').onclick = function(){ showAll = !showAll; render(); });
+  $('bankConnectBtn') && ($('bankConnectBtn').onclick = function(){
+    var p = $('bankPair'); if(p.style.display === 'block'){ p.style.display = 'none'; return; }
+    var apk = location.origin + '/apps/musaed-bank.apk';
+    p.style.display = 'block';
+    p.innerHTML = '<b>On Dr. Youssef\u2019s Android phone (the one that gets the bank\u2019s SMS):</b>'
+      + '<ol style="margin:6px 0;padding-inline-start:20px;">'
+      + '<li>Download and install the app: <a href="' + esc(apk) + '" target="_blank" rel="noopener">Musaed Bank (Android)</a>. If the phone asks, allow installing from this browser.</li>'
+      + '<li>Make a connection code below, send it to him, and he pastes it in the app → <b>ربط</b>.</li>'
+      + '<li>He writes the bank\u2019s sender name (as shown on top of the bank SMS) → <b>حفظ اسم البنك</b>, then <b>اسمح</b>.</li></ol>'
+      + '<button type="button" class="primary" id="bankMakeCode" style="font-size:0.8rem;">' + (data && data.paired ? 'Make a new code (the old one stops working)' : 'Make a connection code') + '</button>'
+      + (data && data.paired ? ' <button type="button" class="ghost" id="bankUnpair" style="font-size:0.8rem;color:var(--danger);">Disconnect the phone</button>' : '')
+      + '<div id="bankCodeOut" style="margin-top:8px;"></div>';
+    $('bankMakeCode').onclick = async function(){
+      if(data && data.paired && !confirm('Make a new code? The phone stops sending until the new code is pasted in the app.')) return;
+      try{
+        var j = await api('/api/bank-sms/pair', {});
+        var code = btoa(JSON.stringify({ u: BACKEND_URL, k: j.key })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        var wa = 'https://wa.me/?text=' + encodeURIComponent('Musaed Bank: install the app from ' + apk + ' then paste this code in it:\n\n' + code);
+        $('bankCodeOut').innerHTML = '<textarea readonly rows="3" style="width:100%;box-sizing:border-box;font-size:0.72rem;padding:8px;border:1px solid var(--line);border-radius:8px;">' + esc(code) + '</textarea>'
+          + '<div style="display:flex;gap:6px;margin-top:6px;"><button type="button" class="ghost" id="bankCopy" style="font-size:0.78rem;">Copy</button><a class="ghost" href="' + esc(waAppUrl ? waAppUrl(wa) : wa) + '" target="_blank" rel="noopener" style="font-size:0.78rem;padding:8px 12px;border:1px solid var(--line);border-radius:999px;text-decoration:none;">Send on WhatsApp</a></div>'
+          + '<div style="font-size:0.72rem;color:#8a938e;margin-top:4px;">Anyone with this code can add messages to this list, so send it only to Dr. Youssef.</div>';
+        $('bankCopy').onclick = async function(){ try{ await navigator.clipboard.writeText(code); this.textContent = 'Copied \u2713'; }catch(_){ } };
+        data.paired = true;
+      }catch(err){ alert(err.message); }
+    };
+    var un = $('bankUnpair'); if(un) un.onclick = async function(){ if(!confirm('Disconnect the phone? It stops sending bank messages.')) return; try{ await api('/api/bank-sms/unpair', {}); p.style.display = 'none'; load(); }catch(err){ alert(err.message); } };
+  });
+  if(typeof loadExpenses === 'function'){
+    var orig = loadExpenses;
+    loadExpenses = function(){ var r = orig.apply(this, arguments); if(!loadExpenses._bankBusy){ loadExpenses._bankBusy = true; load().finally(function(){ loadExpenses._bankBusy = false; }); } return r; };
+  }
+  window.loadBankSms = load;
 })();
 </script>
 </body>
