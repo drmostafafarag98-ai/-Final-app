@@ -1921,6 +1921,7 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
         <div id="noteExpandActionStatus" style="font-size:0.75rem;color:#8a938e;padding:0 16px 8px;"></div>
         <div style="padding:12px 16px;border-top:1px solid var(--line);">
           <button type="button" class="ghost" id="noteExpandFollowupBtn" style="width:100%;">📝 Open full page (record, exercises, AI note)</button>
+          <button type="button" class="ghost" id="noteExpandHomeExBtn" style="width:100%;margin-top:8px;">🏠 Home exercises for the patient's link</button>
         </div>
       </div>
     </div>
@@ -17129,6 +17130,19 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     $('homeExFromNote').onclick = async function(){
       var txt = (($('noteText') || {}).value || '') + '\n' + (($('noteExpandTextarea') || {}).value || '');
       var low = txt.toLowerCase(), added = 0;
+      // A numbered list ("1. Name – sets/reps…") is taken as-is: name before the dash, the rest as the dose.
+      // [square-bracket] reminders the AI leaves for the doctor are dropped.
+      var numbered = txt.split(/\n/).map(function(l){ return l.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim(); }).filter(function(l){ return /^\d{1,2}[.)]\s+\S/.test(l); });
+      if(numbered.length){
+        numbered.forEach(function(l){
+          l = l.replace(/^\d{1,2}[.)]\s+/, '');
+          var m = l.split(/\s+[–—-]\s+|:\s+/), name = (m.shift() || '').replace(/[.,;]+$/, '').trim(), dose = m.join(' – ').replace(/\s+([,.;])/g, '$1').replace(/([.,;])[.,;]+/g, '$1').replace(/^[.,;\s]+|[.,;\s]+$/g, '').trim();
+          if(name && name.length <= 120 && add(name)){ items[items.length - 1].dose = dose.slice(0, 120); added++; }
+        });
+        await loadVideos(); render();
+        status(added ? added + ' exercise' + (added > 1 ? 's' : '') + ' added from the note. Check the wording the patient will read, then Save.' : 'These exercises are already in the list.');
+        return;
+      }
       var found = [];
       allLib().sort(function(a, b){ return b.length - a.length; }).forEach(function(n){ var k = n.toLowerCase(), at = low.indexOf(k); if(at >= 0){ found.push([at, n]); low = low.split(k).join(new Array(k.length + 1).join(' ')); } });
       found.sort(function(a, b){ return a[0] - b[0]; }).forEach(function(f){ if(add(f[1])) added++; });
@@ -17146,6 +17160,11 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
       var orig = renderImageGallery;
       renderImageGallery = function(sid){ var out = orig.apply(this, arguments); videos = null; setTimeout(function(){ try{ if(signedInDoctor && signedInDoctor.role !== 'secretary') load(true); }catch(e){} }, 300); return out; };
     }
+    var hb = $('noteExpandHomeExBtn');
+    if(hb) hb.onclick = function(){
+      var f = $('noteExpandFollowupBtn'); if(f) f.click();
+      setTimeout(function(){ load(true); var c = $('homeExCard'); if(c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 700);
+    };
     render();
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
