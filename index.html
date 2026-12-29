@@ -2328,6 +2328,23 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
     </div>
     </div>
 
+    <div id="homeExCard" style="background:var(--panel);border:1px solid var(--line);border-radius:var(--card-radius);box-shadow:var(--card-shadow);padding:16px;margin-bottom:16px;">
+    <div class="section-title" style="margin-top:0;">🏠 Home exercises <span style="font-weight:400;font-size:0.75rem;color:#8a938e;">(the patient sees these on their link)</span></div>
+    <div id="homeExStatus" style="font-size:0.78rem;color:#5b6863;margin-bottom:8px;">Write the patient's name first.</div>
+    <div id="homeExList"></div>
+    <div style="display:flex;gap:6px;margin:8px 0;">
+      <input type="text" id="homeExAddInput" list="homeExLib" placeholder="Add an exercise (type to search)" style="flex:1;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;">
+      <button type="button" class="ghost" id="homeExAddBtn" style="white-space:nowrap;">+ Add</button>
+    </div>
+    <datalist id="homeExLib"></datalist>
+    <button type="button" class="ghost" id="homeExFromNote" style="width:100%;margin-bottom:8px;font-size:0.8rem;">Fill from this session's note</button>
+    <textarea id="homeExNote" rows="2" placeholder="Note for the patient (optional), e.g. ice 15 min after the exercises" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);font-size:0.85rem;font-family:inherit;margin-bottom:8px;"></textarea>
+    <div style="display:flex;gap:8px;">
+      <button type="button" id="homeExSave" style="flex:1;">Save &amp; show to patient</button>
+      <button type="button" class="ghost" id="homeExClear" style="color:var(--danger);">Remove all</button>
+    </div>
+    </div>
+
     <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--card-radius);box-shadow:var(--card-shadow);padding:16px;margin-bottom:16px;">
     <div class="section-title" style="margin-top:0;">Record the session</div>
     <div style="margin-bottom:14px;">
@@ -17039,6 +17056,99 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
     var t = e.target.closest ? e.target.closest('.mt-tab[data-mt="pkg"]') : null;
     if(t && typeof loadActivePackages === 'function') loadActivePackages();
   });
+})();
+</script>
+<script id="homeExercises">
+// Home exercises: the doctor picks what the patient does at home; the server shows it on the patient's /me link.
+(function(){
+  var items = [], loadedFor = '', videos = null, videosFor = '';
+  function $(id){ return document.getElementById(id); }
+  function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function pname(){ var p = $('patientName'); return p ? p.value.trim() : ''; }
+  function status(t, red){ var s = $('homeExStatus'); if(s){ s.textContent = t; s.style.color = red ? 'var(--danger)' : '#5b6863'; } }
+  function allLib(){ var out = []; try{ Object.keys(EXERCISE_LIBRARY).forEach(function(k){ (EXERCISE_LIBRARY[k] || []).forEach(function(n){ if(out.indexOf(n) < 0) out.push(n); }); }); }catch(e){} return out; }
+  async function loadVideos(){
+    var sid = (typeof activeSessionId !== 'undefined') ? activeSessionId : null;
+    if(!sid){ videos = []; return; }
+    if(videos && videosFor === sid) return;
+    try{ var r = await fetch(BACKEND_URL + '/api/sessions/' + encodeURIComponent(sid) + '/images', { headers: authHeader() }); var j = r.ok ? await r.json() : []; videos = (j || []).filter(function(f){ return isVideoName(f.filename); }); videosFor = sid; }
+    catch(e){ videos = []; }
+  }
+  function render(){
+    var box = $('homeExList'); if(!box) return;
+    if(!items.length){ box.innerHTML = '<div style="font-size:0.8rem;color:#8a938e;">No exercises yet.</div>'; return; }
+    var vopts = (videos || []).map(function(v){ return v.path; });
+    box.innerHTML = items.map(function(x, i){
+      var vs = '<option value="">No video</option>' + (videos || []).map(function(v, k){ return '<option value="' + esc(v.path) + '"' + (v.path === x.video ? ' selected' : '') + '>Video ' + (k + 1) + ' from this note</option>'; }).join('')
+        + (x.video && vopts.indexOf(x.video) < 0 ? '<option value="' + esc(x.video) + '" selected>Video (saved earlier)</option>' : '');
+      return '<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;background:var(--paper);">'
+        + '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><b style="font-size:0.85rem;">' + (i + 1) + '. ' + esc(x.name) + '</b><button type="button" data-rm="' + i + '" style="border:0;background:none;color:var(--danger);cursor:pointer;font-size:0.9rem;">✕</button></div>'
+        + '<input type="text" data-k="dose" data-i="' + i + '" value="' + esc(x.dose) + '" placeholder="e.g. 3 × 12 · twice a day" style="width:100%;box-sizing:border-box;margin-top:6px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:0.82rem;">'
+        + '<input type="text" data-k="note" data-i="' + i + '" value="' + esc(x.note) + '" placeholder="Tip (optional)" style="width:100%;box-sizing:border-box;margin-top:6px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:0.82rem;">'
+        + '<select data-k="video" data-i="' + i + '" style="width:100%;margin-top:6px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:0.82rem;background:#fff;">' + vs + '</select></div>';
+    }).join('');
+  }
+  async function load(force){
+    var n = pname();
+    if(!n){ items = []; loadedFor = ''; if($('homeExNote')) $('homeExNote').value = ''; status("Write the patient's name first."); render(); return; }
+    if(!force && n.toLowerCase() === loadedFor) return;
+    loadedFor = n.toLowerCase();
+    status('Loading…');
+    await loadVideos();
+    try{
+      var r = await fetch(BACKEND_URL + '/api/home-exercises?name=' + encodeURIComponent(n), { headers: authHeader() });
+      var j = await r.json().catch(function(){ return {}; });
+      if(!r.ok) throw new Error(j.error || ('Server error ' + r.status));
+      if(pname().toLowerCase() !== loadedFor) return;
+      var p = j.program;
+      items = p ? (p.items || []).map(function(x){ return { name: x.name, dose: x.dose || '', note: x.note || '', video: x.video || '' }; }) : [];
+      $('homeExNote').value = p ? (p.note || '') : '';
+      status(p ? 'Shown on the patient\u2019s link · last saved ' + new Date(p.updated_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + (p.updated_by ? ' by ' + p.updated_by : '') : 'Nothing on the patient\u2019s link yet.');
+    }catch(e){ items = []; status(e.message, true); }
+    render();
+  }
+  function add(name){ name = String(name || '').trim(); if(!name) return false; if(items.some(function(x){ return x.name.toLowerCase() === name.toLowerCase(); })) return false; items.push({ name: name, dose: '', note: '', video: '' }); return true; }
+  async function save(clear){
+    var n = pname(); if(!n){ status("Write the patient's name first.", true); return; }
+    if(clear && !confirm('Remove all home exercises from ' + n + '\u2019s link?')) return;
+    var btn = $('homeExSave'); btn.disabled = true;
+    try{
+      var r = await fetch(BACKEND_URL + '/api/home-exercises', { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeader()), body: JSON.stringify(clear ? { name: n, items: [], note: '' } : { name: n, items: items, note: $('homeExNote').value }) });
+      var j = await r.json().catch(function(){ return {}; });
+      if(!r.ok) throw new Error(j.error || ('Server error ' + r.status));
+      if(clear){ items = []; $('homeExNote').value = ''; render(); }
+      status(j.program ? 'Saved ✓ The patient sees this on their link now.' : 'Removed. Nothing on the patient\u2019s link.');
+    }catch(e){ status(e.message, true); }
+    btn.disabled = false;
+  }
+  function init(){
+    if(!$('homeExCard') || typeof EXERCISE_LIBRARY === 'undefined') return;
+    $('homeExLib').innerHTML = allLib().map(function(n){ return '<option value="' + esc(n) + '">'; }).join('');
+    $('homeExAddBtn').onclick = function(){ if(add($('homeExAddInput').value)){ $('homeExAddInput').value = ''; render(); } };
+    $('homeExAddInput').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); $('homeExAddBtn').click(); } });
+    $('homeExFromNote').onclick = async function(){
+      var txt = (($('noteText') || {}).value || '') + '\n' + (($('noteExpandTextarea') || {}).value || '');
+      var low = txt.toLowerCase(), added = 0;
+      var found = [];
+      allLib().sort(function(a, b){ return b.length - a.length; }).forEach(function(n){ var k = n.toLowerCase(), at = low.indexOf(k); if(at >= 0){ found.push([at, n]); low = low.split(k).join(new Array(k.length + 1).join(' ')); } });
+      found.sort(function(a, b){ return a[0] - b[0]; }).forEach(function(f){ if(add(f[1])) added++; });
+      await loadVideos(); render();
+      status(added ? added + ' exercise' + (added > 1 ? 's' : '') + ' added from the note. Add the sets/reps, then Save.' : 'No exercises from the list were found in this note.');
+    };
+    $('homeExList').addEventListener('input', function(e){ var t = e.target, i = +t.dataset.i; if(t.dataset.k && items[i]) items[i][t.dataset.k] = t.value; });
+    $('homeExList').addEventListener('change', function(e){ var t = e.target, i = +t.dataset.i; if(t.dataset.k && items[i]) items[i][t.dataset.k] = t.value; });
+    $('homeExList').addEventListener('click', function(e){ var b = e.target.closest('[data-rm]'); if(!b) return; items.splice(+b.dataset.rm, 1); render(); });
+    $('homeExSave').onclick = function(){ save(false); };
+    $('homeExClear').onclick = function(){ save(true); };
+    var p = $('patientName'); if(p){ p.addEventListener('change', function(){ load(); }); p.addEventListener('blur', function(){ load(); }); }
+    // Opening a session (or a new one) re-renders its gallery: reload the program and this note's videos then.
+    if(typeof renderImageGallery === 'function'){
+      var orig = renderImageGallery;
+      renderImageGallery = function(sid){ var out = orig.apply(this, arguments); videos = null; setTimeout(function(){ try{ if(signedInDoctor && signedInDoctor.role !== 'secretary') load(true); }catch(e){} }, 300); return out; };
+    }
+    render();
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
 </body>
