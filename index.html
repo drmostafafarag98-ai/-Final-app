@@ -7503,6 +7503,7 @@ function setCheckinMessage(text, color){
   if(color) el('checkinStatus').style.color = color;
   el('mainSignInStatus').textContent = text;
   if(color) el('mainSignInStatus').style.color = color;
+  if(color === '#a33d3d' && !signedInDoctor && /google/i.test(text) && typeof showGoogleFallback === 'function') showGoogleFallback();
 }
 
 async function loadSessionsFromServer(){
@@ -7683,6 +7684,9 @@ async function ensureGoogleAuth(){
 window.addEventListener('pageshow', function(){ authRequestInFlight = false; });
 async function doctorCheckIn(){
   lastGoogleAuthFailureReason = '';
+  var leftPage = false, onHide = function(){ leftPage = true; };
+  window.addEventListener('blur', onHide, { once: true }); document.addEventListener('visibilitychange', onHide, { once: true });
+  setTimeout(function(){ if(!leftPage && !signedInDoctor) showGoogleFallback(); }, 3000);
   if(!googleTokenClient) authRequestInFlight = false;
   setCheckinMessage('Opening Google sign-in…', '#5b6863');
   // Safari/iOS only allows the Google popup if it opens synchronously
@@ -7753,8 +7757,41 @@ async function doctorSignOutEverywhere(){
 // token (no further Google interaction, just a fetch); if there's no
 // cached session and no redirect response, we just show "Sign in with
 // Google" and let the person tap it.
+// Backup sign-in without the Google popup (on iPhone, mostly from the home-screen icon, the popup often
+// never opens and the page stays on "Opening Google sign-in…"): the whole page goes to Google and comes
+// back to this page with the token in the #hash.
+function googleFullPageSignIn(){
+  var st = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try{ sessionStorage.setItem('g_oauth_state', st); localStorage.setItem('g_oauth_state', st); }catch(e){}
+  var q = new URLSearchParams({ client_id: (el('googleClientIdInput').value.trim() || GOOGLE_CLIENT_ID), redirect_uri: GOOGLE_REDIRECT_URI,
+    response_type: 'token', scope: 'https://www.googleapis.com/auth/userinfo.email', include_granted_scopes: 'true', prompt: 'select_account', state: st });
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q.toString();
+}
+function readGoogleRedirectResult(){
+  var h = location.hash || '';
+  if(!/(access_token|error)=/.test(h)) return false;
+  var p = new URLSearchParams(h.slice(1)), want = '';
+  try{ want = sessionStorage.getItem('g_oauth_state') || localStorage.getItem('g_oauth_state') || ''; sessionStorage.removeItem('g_oauth_state'); localStorage.removeItem('g_oauth_state'); }catch(e){}
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  if(!want || p.get('state') !== want) return false;
+  if(p.get('access_token')){ handleGoogleAuthResult({ access_token: p.get('access_token'), expires_in: Number(p.get('expires_in')) || 3600 }); return true; }
+  handleGoogleAuthResult({ error: p.get('error') || 'unknown', error_description: p.get('error_description') || '' });
+  return true;
+}
+function showGoogleFallback(){
+  ['mainSignInStatus', 'checkinStatus'].forEach(function(id){
+    var box = el(id); if(!box || box.querySelector('.gFallback')) return;
+    var a = document.createElement('button'); a.type = 'button'; a.className = 'gFallback';
+    a.textContent = 'Not opening? Tap here to sign in with Google';
+    a.style.cssText = 'display:block;margin-top:6px;border:0;background:none;color:var(--maroon);text-decoration:underline;font-size:0.82rem;cursor:pointer;padding:0;';
+    a.onclick = googleFullPageSignIn;
+    box.appendChild(document.createTextNode(' ')); box.appendChild(a);
+  });
+}
+
 async function trySilentResumeSignIn(){
   initGoogleTokenClient();
+  if(readGoogleRedirectResult()) return;
   const token = loadGoogleTokenFromSession();
   if(!token) return;
   googleAccessToken = token;
