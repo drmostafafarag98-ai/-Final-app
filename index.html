@@ -962,6 +962,19 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
 .appointment-row .arrived-toggle-btn svg,.appointment-row .arrival-wa-btn svg{width:15px;height:15px}
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<style id="docSheetCss">
+/* The full note page opened from the quick note window shows as a big sheet over the current screen. */
+#docSheetBar, #docSheetBackdrop{ display:none; }
+body.doc-sheet{ overflow:hidden; }
+body.doc-sheet #docSheetBackdrop{ display:block; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:67; }
+body.doc-sheet #documentationView{ position:fixed; z-index:68; top:max(12px, 2vh); bottom:0; left:0; right:0; margin:0 auto; width:min(940px, 100%); box-sizing:border-box;
+  overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; background:var(--paper, #f6f4ee); border-radius:24px 24px 0 0; padding:0 16px 48px; box-shadow:0 -10px 40px rgba(0,0,0,.25); }
+body.doc-sheet #docSheetBar{ display:flex; position:sticky; top:0; z-index:5; align-items:center; justify-content:space-between; gap:10px; margin:0 -16px 12px; padding:12px 16px;
+  background:var(--paper, #f6f4ee); border-bottom:1px solid var(--line); border-radius:24px 24px 0 0; }
+#homeExCard{ scroll-margin-top:80px; }
+#docSheetBar b{ color:var(--maroon); font-size:1.05rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#docSheetClose{ width:40px; height:40px; flex-shrink:0; border-radius:50%; border:0; background:#e7ece9; color:var(--maroon); font-size:1.1rem; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+</style>
 </head>
 <body>
 
@@ -2309,6 +2322,7 @@ html[dir=rtl] button.set-row::after,html[data-lang=ar] button.set-row::after{tra
   <button type="button" id="docsFab" class="docs-fab" aria-label="New patient note"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
 <div id="documentationView" style="display:none;">
+  <div id="docSheetBar"><b id="docSheetTitle">Patient</b><button type="button" id="docSheetClose" aria-label="Close and go back">✕</button></div>
     <div style="background:var(--panel);border:1px solid var(--line);border-radius:var(--card-radius);box-shadow:var(--card-shadow);padding:16px;margin-bottom:16px;">
     <div class="section-title" style="margin-top:0;">Patient</div>
     <div class="patient-row">
@@ -17211,6 +17225,43 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b = document.getElemen
   document.addEventListener('click', function(e){ if(menu.style.display !== 'none' && !menu.contains(e.target) && e.target !== more) close(); });
   var ov = $('noteExpandOverlay');
   if(ov) new MutationObserver(function(){ if(ov.style.display === 'none') close(); }).observe(ov, { attributes: true, attributeFilter: ['style'] });
+})();
+</script>
+<script id="docSheetJs">
+// Full note page as a sheet: "Full page" / "Home exercises" in the quick note window open it over the
+// current screen (calendar, docs…) instead of leaving it; ✕ closes it and you are where you were.
+(function(){
+  function $(id){ return document.getElementById(id); }
+  var nextAsSheet = false;
+  var bd = document.createElement('div'); bd.id = 'docSheetBackdrop'; document.body.appendChild(bd);
+  ['noteExpandFollowupBtn', 'noteExpandHomeExBtn'].forEach(function(id){
+    var b = $(id); if(b) b.addEventListener('click', function(){ nextAsSheet = true; }, true);
+  });
+  function isOpen(){ return document.body.classList.contains('doc-sheet'); }
+  function open(){
+    document.body.classList.add('doc-sheet');
+    var dv = $('documentationView'); dv.style.display = 'block'; dv.scrollTop = 0;
+    var n = $('patientName'); $('docSheetTitle').textContent = (n && n.value.trim()) || 'Patient';
+    try{ refreshInlineStatsRow(); }catch(e){}
+  }
+  function close(){
+    if(!isOpen()) return;
+    document.body.classList.remove('doc-sheet');
+    $('documentationView').style.display = 'none';
+  }
+  window.closeDocSheet = close;
+  if(typeof switchMainView === 'function'){
+    var orig = switchMainView;
+    switchMainView = function(view){
+      if(view === 'documentation' && nextAsSheet){ nextAsSheet = false; open(); return; }
+      nextAsSheet = false;
+      if(isOpen()) close();
+      return orig.apply(this, arguments);
+    };
+  }
+  $('docSheetClose').addEventListener('click', close);
+  bd.addEventListener('click', close);
+  var n = $('patientName'); if(n) n.addEventListener('input', function(){ if(isOpen()) $('docSheetTitle').textContent = n.value.trim() || 'Patient'; });
 })();
 </script>
 </body>
