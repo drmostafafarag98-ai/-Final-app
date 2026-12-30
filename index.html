@@ -2537,7 +2537,10 @@ let sessions = {}; // id -> {patientName, date, transcriptLines, note}
 let activeSessionId = null;
 const DEFAULT_BACKEND = 'https://empower.musaedapp.com';
 // Multi-clinic: the clinic code chosen on the login screen decides which server this app talks to.
-const BACKEND_URL = (function(){ try{ const b = localStorage.getItem('clinic_backend') || ''; if(/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(b)) return b; }catch(e){} return DEFAULT_BACKEND; })();
+// Old saved addresses (from before the clinics moved to *.musaedapp.com) are switched to the clinic's own domain,
+// so the backup route below can reach them too.
+const OLD_BACKENDS = { 'https://pt-script-backend.onrender.com': 'https://empower.musaedapp.com', 'https://recorrect-backend.onrender.com': 'https://recorrect.musaedapp.com', 'https://physiohub-backend-9ood.onrender.com': 'https://physiohub.musaedapp.com' };
+const BACKEND_URL = (function(){ try{ let b = (localStorage.getItem('clinic_backend') || '').replace(/\/+$/, ''); if(OLD_BACKENDS[b.toLowerCase()]){ b = OLD_BACKENDS[b.toLowerCase()]; try{ localStorage.setItem('clinic_backend', b); }catch(e){} } if(/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(b)) return b; }catch(e){} return DEFAULT_BACKEND; })();
 // Backup route: some networks in Egypt stopped reaching the clinic servers on Render directly (since 29 Dec 2026).
 // If the direct server does not answer, every call to it goes through the clinic-proxy Edge Function in
 // musaed-support instead (same requests, same sign-in check on the clinic server). Remembered for 6 hours;
