@@ -104,6 +104,16 @@ Steps:
    Also: pg_cron `support-daily-reminder` sends a Telegram nudge at 21:00 Cairo if reports wait.
    When the owner writes "شوف الشكاوى", follow `support/TRIAGE.md` in that session.
 
+## Render blocked in Egypt (since 29 Dec 2026)
+- Phones in Egypt time out on the clinic servers (`*.musaedapp.com` → Render IPs 216.24.57.16/.18). Backup route:
+  Edge Function `clinic-proxy` in musaed-support (`/functions/v1/clinic-proxy/<clinic host>/<path>`, only
+  `*.musaedapp.com`, verify_jwt off, stores nothing). The app probes the direct server at load (7 s) and rewrites
+  `fetch` to the proxy when it fails (`musaedBackendRoute()`), 6 h, re-tested each open.
+- Patient links (follow-up /me, /book, /pay, /intake) are made with `patientPageUrl(path)` →
+  `app.musaedapp.com/go.html?h=<host>&p=<path>`, which loads the server page directly or through the proxy.
+  Links sent before 30 Dec point straight at the server and only open when it is reachable.
+- Still direct: the Musaed Bank Android app, Telegram webhooks, `/apply`, `/onboard`.
+
 ## UI rules
 - Date fields: never `<input type="date">` (the phone shows its old native picker). Use a text input with
   `inputmode="none"` and call `makeDateInputCustom(id)` so it opens the app's own calendar picker.

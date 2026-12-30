@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Loading…</title>
+<style>body{margin:0;background:#F6F4EE;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#1C2A28;display:flex;align-items:center;justify-content:center;min-height:100vh}
+.m{text-align:center;padding:24px;font-size:15px;color:#566562}.s{width:28px;height:28px;border:3px solid #DCEFE8;border-top-color:#1F5C56;border-radius:50%;margin:0 auto 12px;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(360deg)}}</style>
+</head>
+<body><div class="m" id="m"><div class="s"></div>Loading…</div>
+<script>
+// Patient pages (follow-up /me, booking /book, payment /pay, intake form…) of a clinic server, opened through
+// app.musaedapp.com: the clinic servers on Render can be unreachable from networks in Egypt, so this page
+// loads the server's page directly if it answers, otherwise through the clinic-proxy backup route.
+// URL: /go.html?h=<clinic host>&p=<path on that server>
+(function(){
+  var PROXY = 'https://qprxyvvtqhtdzidzrcwi.supabase.co/functions/v1/clinic-proxy/';
+  var q = new URLSearchParams(location.search), host = (q.get('h') || '').toLowerCase(), path = q.get('p') || '/';
+  function fail(t){ document.getElementById('m').textContent = t; }
+  if(!/^[a-z0-9-]+\.musaedapp\.com$/.test(host) || host === 'app.musaedapp.com' || path.charAt(0) !== '/' || path.charAt(1) === '/'){ fail('This link is not valid.'); return; }
+  var direct = 'https://' + host, viaProxy = PROXY + host;
+  function get(url, ms){
+    var ac = new AbortController(), t = setTimeout(function(){ ac.abort(); }, ms);
+    return fetch(url, { cache: 'no-store', signal: ac.signal }).then(function(r){ clearTimeout(t); return r.text().then(function(x){ return { ok: true, status: r.status, text: x }; }); }, function(){ clearTimeout(t); return { ok: false }; });
+  }
+  function go(base, html){
+    var self = location.pathname;
+    function link(p){ return self + '?h=' + encodeURIComponent(host) + '&p=' + encodeURIComponent(p); }
+    // Root-relative images/links in the server's page → the same server (images) or this page (links).
+    html = html.replace(/(src=["'])\/(?!\/)/g, '$1' + base + '/')
+               .replace(/(href=["'])\/(?!\/)([^"']*)/g, function(_, a, rest){ return a + link('/' + rest); });
+    var shim = '<script>(function(){var B=' + JSON.stringify(base) + ',of=window.fetch.bind(window);' +
+      'window.fetch=function(u,o){if(typeof u==="string"&&u.charAt(0)==="/"&&u.charAt(1)!=="/")u=B+u;return of(u,o)};' +
+      'try{history.replaceState(null,"",location.href)}catch(e){}})();<\/script>';
+    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, function(h){ return h + shim; }) : shim + html;
+    document.open(); document.write(html); document.close();
+  }
+  get(direct + path, 5000).then(function(r){
+    if(r.ok) return go(direct, r.text);
+    return get(viaProxy + path, 30000).then(function(p){
+      if(p.ok) return go(viaProxy, p.text);
+      fail('Could not open the page. Check your internet and try again.');
+    });
+  });
+})();
+</script>
+</body>
+</html>
