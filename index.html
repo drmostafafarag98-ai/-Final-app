@@ -8920,16 +8920,15 @@ async function calculatePayroll(){
     const collectedByKey = {};
     const excludedByKey = {};
     const excludedItemsByKey = {};
-    const ownRevByKey = {}, ownItemsByKey = {}, extraCaseByKey = {};
+    const ownRevByKey = {}, ownItemsByKey = {}, extraCaseByKey = {}; const hsByKey = {}, dayEvsByKey = {};
     active.forEach(ev=>{
       const doctorName = ev.doctor_name || 'Unassigned';
       const rule = matchPayrollRule(doctorName);
       const key = rule ? rule.label : `unmatched:${doctorName.trim().toLowerCase()}`;
       if(rule){
         const hs = (CLINIC.hr_staff || []).find(x=> x.kind !== 'secretary' && x.case_rate > 0 && x.shifts && Object.keys(x.shifts).length && hrMatch(doctorName, x));
-        if(hs && hrOutsideShift(ev, hs)){ const e = extraCaseByKey[key] = extraCaseByKey[key] || { count: 0, amount: 0, rate: hs.case_rate, items: [] }; e.count++; e.amount += hs.case_rate;
-          const st = new Date(ev.start_time), sh = hs.shifts[st.getDay()];
-          e.items.push({ at: st, patient: ev.patient_name || '', why: sh ? 'shift ' + hr12(sh[0]) + '–' + hr12(sh[1]) : 'not a shift day' }); }
+        if(hs){ const st = new Date(ev.start_time), en = ev.end_time ? new Date(ev.end_time) : new Date(st.getTime() + 60*60000);
+          hsByKey[key] = hs; const dk = hrYmd(st); ((dayEvsByKey[key] = dayEvsByKey[key] || {})[dk] = dayEvsByKey[key][dk] || []).push({ st, en, outside: hrOutsideShift(ev, hs), patient: ev.patient_name || '' }); }
       }
       if(!rule) unmatchedNames[key] = doctorName;
       sessionsByKey[key] = (sessionsByKey[key] || 0) + 1;
@@ -8961,6 +8960,34 @@ async function calculatePayroll(){
     const rows = [];
     let totalPayout = 0;
     const partnerRows = [];
+    // Cases outside the shift are paid extra only for the time she was there BEYOND her shift length that day
+    // (owner, Dec 2026): there = from her first case (or the shift start, if earlier) until the last case ends.
+    // E.g. shift 2–9 (7 h): came 12, left 7 = 7 h → nothing extra; came 12, left 9 = 9 h → 2 h → 2 cases.
+    // The paid cases are the ones farthest outside the shift. A day that is not a shift day: every case is extra.
+    Object.keys(dayEvsByKey).forEach(key=>{
+      const hs = hsByKey[key], days = dayEvsByKey[key];
+      const t = m=> hr12(String(Math.floor(m/60)).padStart(2,'0') + ':' + String(Math.round(m%60)).padStart(2,'0'));
+      const hm = m=>{ m = Math.round(m); return Math.floor(m/60) + 'h' + (m%60 ? ' ' + String(m%60).padStart(2,'0') + 'm' : ''); };
+      Object.keys(days).sort().forEach(dk=>{
+        const evs = days[dk], outs = evs.filter(x=> x.outside); if(!outs.length) return;
+        const e = extraCaseByKey[key] = extraCaseByKey[key] || { count: 0, amount: 0, rate: hs.case_rate, items: [], unpaid: 0 };
+        const sh = hs.shifts[evs[0].st.getDay()];
+        if(!sh){ outs.forEach(x=>{ e.count++; e.amount += hs.case_rate; e.items.push({ at: x.st, patient: x.patient, paid: true, why: 'not a shift day' }); }); return; }
+        const a = hrMin(sh[0]), b = hrMin(sh[1]), len = b - a;
+        let first = 1e9, last = -1;
+        evs.forEach(x=>{ const m1 = x.st.getHours()*60 + x.st.getMinutes(), m2 = m1 + (x.en - x.st)/60000; if(m1 < first) first = m1; if(m2 > last) last = m2; });
+        const start = Math.min(first, a), span = last - start, over = Math.max(0, span - len);
+        const avg = outs.reduce((sum, x)=> sum + Math.max(15, (x.en - x.st)/60000), 0) / outs.length;
+        const paidN = Math.min(outs.length, Math.round(over / avg));
+        const dist = x=>{ const m = x.st.getHours()*60 + x.st.getMinutes(); return m < a ? a - m : m - b + 1; };
+        const there = 'there ' + t(start) + '–' + t(last) + ' = ' + hm(span);
+        outs.slice().sort((p, q)=> dist(q) - dist(p)).forEach((x, i)=>{
+          const paid = i < paidN;
+          if(paid){ e.count++; e.amount += hs.case_rate; } else e.unpaid++;
+          e.items.push({ at: x.st, patient: x.patient, paid, why: paid ? there + ' (' + hm(over) + ' over her ' + hm(len) + ' shift)' : 'not extra: ' + there + (over > 0 ? ', only ' + hm(over) + ' over' : ', within her ' + hm(len) + ' shift') });
+        });
+      });
+    });
     Object.keys({ ...revenueByKey, ...sessionsByKey }).forEach(key=>{
       const revenue = revenueByKey[key] || 0;
       const sessionCount = sessionsByKey[key] || 0;
@@ -9068,7 +9095,7 @@ async function calculatePayroll(){
       <div style="font-size:0.76rem;color:#8a938e;margin-top:2px;">Revenue: ${fmt(row.revenue)} EGP · ${row.sessionCount} session(s)${row.profitShare != null ? ` · profit share: ${fmt(row.profitShare)} EGP` : ''}</div>
       ${row.collected !== undefined ? `<div style="font-size:0.72rem;color:#8a938e;margin-top:3px;">Payments recorded on this doctor's visits (the By-doctor table number): <strong>${fmt(row.collected)}</strong>${row.excluded > 0.5 ? ` · not counted here: <strong style="color:var(--danger);">−${fmt(row.excluded)}</strong>` : ''}${Math.abs(row.splitAdj) > 0.5 ? ` · suggested package split (not applied): <strong>${row.splitAdj > 0 ? '+' : '−'}${fmt(Math.abs(row.splitAdj))}</strong>` : ''}</div>
       ${row.ownItems ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:0.78rem;color:var(--maroon);font-weight:700;">Tick the patients he/she brought (${row.ownItems.filter(x=> x.own).length} of ${row.ownItems.length})</summary>${row.ownItems.map(x=> `<label style="display:flex;align-items:center;gap:8px;font-size:0.78rem;padding:5px 0;border-bottom:1px solid var(--line);"><input type="checkbox" class="own-pt" data-id="${escapeHtml(x.id)}"${x.own ? ' checked' : ''}><span style="flex:1;">${escapeHtml(x.date)} · ${escapeHtml(x.name)}</span><b>${fmt(x.amount)}</b></label>`).join('') || '<div style="font-size:0.76rem;color:#8a938e;">No paid visits in this period.</div>'}</details>` : ''}
-      ${row.extraCases && row.extraCases.items.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:0.78rem;color:var(--maroon);font-weight:700;">Show the ${row.extraCases.count} case${row.extraCases.count===1?'':'s'} outside shift (${fmt(row.extraCases.amount)} EGP)</summary><div style="margin-top:4px;">${row.extraCases.items.slice().sort((a,b)=> a.at - b.at).map(x=> `<div style="display:flex;justify-content:space-between;gap:8px;font-size:0.76rem;padding:4px 0;border-bottom:1px solid var(--line);"><span>${escapeHtml(x.at.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}))} · <b>${escapeHtml(hr12(hrTimeStr(x.at)))}</b> · ${escapeHtml(x.patient)}</span><span style="color:#8a938e;white-space:nowrap;">${escapeHtml(x.why)}</span></div>`).join('')}</div><div style="font-size:0.72rem;color:#8a938e;margin-top:4px;">Shift hours come from Stats › HR › staff and working days.</div></details>` : ''}
+      ${row.extraCases && row.extraCases.items.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:0.78rem;color:var(--maroon);font-weight:700;">Cases outside shift: ${row.extraCases.count} paid (${fmt(row.extraCases.amount)} EGP)${row.extraCases.unpaid ? ` · ${row.extraCases.unpaid} not extra (she was not there longer than her shift)` : ''}</summary><div style="margin-top:4px;">${row.extraCases.items.slice().sort((a,b)=> a.at - b.at).map(x=> `<div style="display:flex;justify-content:space-between;gap:8px;font-size:0.76rem;padding:4px 0;border-bottom:1px solid var(--line);${x.paid === false ? 'opacity:.55;text-decoration:line-through;' : ''}"><span>${escapeHtml(x.at.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}))} · <b>${escapeHtml(hr12(hrTimeStr(x.at)))}</b> · ${escapeHtml(x.patient)}</span><span style="color:#8a938e;text-align:right;">${escapeHtml(x.why)}</span></div>`).join('')}</div><div style="font-size:0.72rem;color:#8a938e;margin-top:4px;">Shift hours come from Stats › HR › staff and working days. A case outside the shift is paid only for the time she stayed longer than her shift that day.</div></details>` : ''}
       ${(row.excludedItems || []).slice(0, 8).map(x=> `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;padding:4px 8px;background:#fdf3f2;border-radius:8px;"><span style="font-size:0.74rem;color:#a33d3d;">${escapeHtml(x.name)}${x.at ? ' · <b>' + escapeHtml(new Date(x.at).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true})) + '</b>' : ''} · ${fmt(x.amount)} EGP — ${escapeHtml(x.why)}</span><button type="button" class="ghost payroll-fix-btn" data-id="${escapeHtml(String(x.id))}" data-why="${escapeHtml(x.why)}" style="font-size:0.72rem;padding:4px 10px;flex-shrink:0;">Count it</button></div>`).join('')}` : ''}
       ${withdrawn > 0 ? `<div style="font-size:0.76rem;margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);color:${remaining < 0 ? 'var(--danger)' : '#1b8a4a'};">Withdrawn so far: ${fmt(withdrawn)} EGP · ${remaining < 0 ? `Over by ${fmt(Math.abs(remaining))} EGP` : `Remaining: ${fmt(remaining)} EGP`}</div>` : ''}
       ${row.totalPay != null ? payrollPayoutBlock(row, withdrawn, remaining, fmt) : ''}
