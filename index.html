@@ -3198,6 +3198,31 @@ function updateLedgerDiff(){
   box.innerHTML = lines.join('');
 }
 
+// ---- Online booking deposits count on the day they were PAID (owner, Jan 2027) ----
+// The server writes "Paid X EGP (InstaPay) — online booking deposit, paid on YYYY-MM-DD" on the visit when
+// the deposit is OK'd. Money totals for a period: a deposit paid BEFORE the period is taken off its visit
+// (it was counted in the month it was paid), and deposits paid IN the period for visits AFTER it are added.
+const DEPOSIT_NOTE_RE = /online booking deposit, paid on (\d{4}-\d{2}-\d{2})/i;
+function depositNoteDay(n){ const m = String((n && n.text) || '').match(DEPOSIT_NOTE_RE); return m ? m[1] : null; }
+function depYmd(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+async function depositAdjust(items, start, end){
+  const fromYmd = depYmd(start), toYmd = depYmd(end);
+  const early = n=> { const d = depositNoteDay(n); return !!(d && d < fromYmd); };
+  const out = (items || []).map(ev=> (ev.notes || []).some(early) ? { ...ev, notes: ev.notes.filter(n=> !early(n)) } : ev);
+  const ahead = [];
+  try{
+    const aStart = new Date(end.getTime() + 1000), aEnd = new Date(end.getTime() + 120 * 86400000);
+    const r = await fetch(`${BACKEND_URL}/api/appointments?start=${encodeURIComponent(aStart.toISOString())}&end=${encodeURIComponent(aEnd.toISOString())}`, { headers: authHeader() });
+    if(r.ok) ((await r.json()) || []).forEach(ev=> (ev.notes || []).forEach(n=>{
+      const d = depositNoteDay(n); if(!d || d < fromYmd || d > toYmd) return;
+      const m = String(n.text || '').trim().match(/^paid\s+([\d.,]+)\s*egp\s*\((cash|instapay)\)/i); if(!m) return;
+      const amt = parseFloat(m[1].replace(/,/g, '')); if(!(amt > 0)) return;
+      ahead.push({ ev, amount: amt, method: m[2].toLowerCase(), day: d });
+    }));
+  }catch(e){ console.error('Deposits paid ahead not loaded:', e); }
+  return { items: out, ahead };
+}
+
 async function runPaymentsByAmount(){
   const pad = n => String(n).padStart(2, '0');
   const fmt = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
@@ -3512,15 +3537,17 @@ async function runMoneyLedger(){
     const start = new Date(fromVal + 'T00:00:00');
     const end = new Date(toVal + 'T23:59:59');
     const get = async url => { const r = await fetch(url, { headers: authHeader() }); if(!r.ok) throw new Error(`Server error ${r.status}`); return (await r.json()) || []; };
-    const [appts, expenses, incomes, transfers, withdrawals] = await Promise.all([
+    const [appts0, expenses, incomes, transfers, withdrawals] = await Promise.all([
       get(`${BACKEND_URL}/api/appointments?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`),
       get(`${BACKEND_URL}/api/expenses?start=${fromVal}&end=${toVal}`),
       get(`${BACKEND_URL}/api/other-income?start=${fromVal}&end=${toVal}`),
       get(`${BACKEND_URL}/api/transfers?start=${fromVal}&end=${toVal}`),
       get(`${BACKEND_URL}/api/doctor-withdrawals?start=${fromVal}&end=${toVal}`)
     ]);
+    const __dep = await depositAdjust(appts0, start, end); const appts = __dep.items;
     const entries = [];
     const counts = { payments: 0, income: 0, transfersIn: 0, expenses: 0, transfersOut: 0, withdrawals: 0 };
+    __dep.ahead.forEach(a=>{ if(a.method !== method) return; entries.push({ date: a.day, dir: 'in', amount: a.amount, label: `${a.ev.patient_name || '(untitled)'}`, sub: `${a.ev.doctor_name || ''} · online booking deposit`, kind: 'payment' }); counts.payments++; });
     const paidNoteRe = /^paid\s+([\d.,]+)\s*egp\s*\((cash|instapay)\)/i;
     appts.forEach(ev=>{
       if(ev.status === 'cancelled' || !ev.start_time) return;
@@ -3530,7 +3557,7 @@ async function runMoneyLedger(){
         const amt = parseFloat(m[1].replace(/,/g, ''));
         if(isNaN(amt)) return;
         const tag = /starts a package/i.test(n.text || '') ? ' · package' : (/package balance/i.test(n.text || '') ? ' · package balance' : '');
-        entries.push({ date: dayKey(new Date(ev.start_time)), dir: 'in', amount: amt, label: `${ev.patient_name || '(untitled)'}`, sub: `${ev.doctor_name || ''}${tag}`, kind: 'payment' });
+        entries.push({ date: depositNoteDay(n) || dayKey(new Date(ev.start_time)), dir: 'in', amount: amt, label: `${ev.patient_name || '(untitled)'}`, sub: `${ev.doctor_name || ''}${tag}`, kind: 'payment' });
         counts.payments++;
       });
     });
@@ -4501,11 +4528,15 @@ async function loadBookingDeposits(){
     list.innerHTML=rows.map(r=>{
       const when=r.start_time?new Date(r.start_time).toLocaleString('en-GB',{timeZone:'Africa/Cairo',weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
       const st=r.status==='ok'?'<span style="color:#1f7a4d;font-weight:700;">Verified ✓</span>':r.status==='rejected'?'<span style="color:var(--danger);font-weight:700;">Rejected</span>':'<span style="color:#b8894f;font-weight:700;">To check</span>';
-      const acts=(r.package_booking?'<span style="font-size:0.75rem;color:#5b6863;">Package patient — no deposit</span>':`${r.screenshot_path?`<button type="button" class="ghost" data-shot="${r.id}" style="font-size:0.75rem;padding:5px 10px;">View screenshot</button>`:''}${r.status==='pending'?` <button type="button" data-rv="ok" data-id="${r.id}" style="font-size:0.75rem;padding:5px 10px;border:none;border-radius:6px;background:#1f7a4d;color:#fff;cursor:pointer;">OK</button> <button type="button" data-rv="rejected" data-id="${r.id}" style="font-size:0.75rem;padding:5px 10px;border:none;border-radius:6px;background:var(--danger);color:#fff;cursor:pointer;">Reject</button>`:''}`);
+      const acts=(r.package_booking?'<span style="font-size:0.75rem;color:#5b6863;">Package patient — no deposit</span>':`${r.screenshot_path?`<button type="button" class="ghost" data-shot="${r.id}" style="font-size:0.75rem;padding:5px 10px;">View screenshot</button>`:''}${r.status==='pending'?` <button type="button" data-rv="ok" data-id="${r.id}" style="font-size:0.75rem;padding:5px 10px;border:none;border-radius:6px;background:#1f7a4d;color:#fff;cursor:pointer;">OK</button> <button type="button" data-rv="rejected" data-id="${r.id}" style="font-size:0.75rem;padding:5px 10px;border:none;border-radius:6px;background:var(--danger);color:#fff;cursor:pointer;">Reject</button>`:''}${r.status==='ok'&&Number(r.amount)>0?` <button type="button" class="ghost" data-depadd="${r.id}" style="font-size:0.75rem;padding:5px 10px;">Add deposit to payments</button>`:''}`);
       return `<div style="border-top:1px solid var(--line);padding:10px 0;font-size:0.83rem;"><div><b>${escapeHtml(r.patient_name||'')}</b> · ${escapeHtml(r.phone||'')}</div><div style="color:#5b6863;">${when} · Dr. ${escapeHtml(r.doctor_name||'')} · ${escapeHtml(r.visit_label||'')} · ${r.package_booking?'Package':(r.amount||0)+' EGP'} · ${st}</div><div style="margin-top:6px;">${acts}</div></div>`;
     }).join('');
     list.querySelectorAll('[data-shot]').forEach(b=> b.onclick=async()=>{
       try{ const res=await fetch(`${BACKEND_URL}/api/booking/deposits/${b.dataset.shot}/shot`,{headers:authHeader()}); const d=await res.json(); if(!res.ok) throw new Error(d.error); window.open(d.url,'_blank'); }catch(e){ alert('Could not open: '+e.message); }
+    });
+    list.querySelectorAll('[data-depadd]').forEach(b=> b.onclick=async()=>{
+      if(!confirm('Add this deposit as an InstaPay payment on the visit, counted on the day the patient paid it?\n\nOnly do this if the deposit is NOT already recorded on the visit (otherwise it is counted twice).')) return;
+      try{ const res=await fetch(`${BACKEND_URL}/api/booking/deposits/${b.dataset.depadd}/review`,{method:'POST',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({status:'ok'})}); const d=await res.json().catch(()=>({})); if(!res.ok) throw new Error(d.error||res.status); alert(d.added?'Done. The deposit is now on the visit as a payment.':'Already added (nothing changed).'); }catch(e){ alert('Failed: '+e.message); }
     });
     list.querySelectorAll('[data-rv]').forEach(b=> b.onclick=async()=>{
       if(b.dataset.rv==='rejected' && !confirm('Reject this deposit? The visit will be cancelled in the calendar.')) return;
@@ -7968,7 +7999,8 @@ async function fetchStatsForRange(start, end){
   try{
     const res = await fetch(`${BACKEND_URL}/api/appointments?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`, { headers: authHeader() });
     if(!res.ok) return null;
-    const items = (await res.json()) || [];
+    const __dep = await depositAdjust((await res.json()) || [], start, end);
+    const items = __dep.items;
     const active = items.filter(ev => ev.status !== 'cancelled');
     const cancelledCount = items.filter(ev => ev.status === 'cancelled').length;
     const hasNote = (ev, text) => (ev.notes || []).some(n => (n.text || '').trim().toLowerCase() === text);
@@ -8015,6 +8047,8 @@ async function fetchStatsForRange(start, end){
         instapayItems.push({ ...ev, _amount: evInstapay });
       }
     });
+    // Deposits paid in this period for visits after it.
+    __dep.ahead.forEach(a=>{ const it = { ...a.ev, _amount: a.amount, _depositPaidOn: a.day }; if(a.method === 'cash'){ cashTotal += a.amount; cashItems.push(it); } else { instapayTotal += a.amount; instapayItems.push(it); } });
 
     // Expenses for the same range, split by payment method, so we can
     // show a net-after-expenses figure PER CHANNEL (cash vs instapay) —
@@ -8752,7 +8786,8 @@ async function calculatePayroll(){
       fetch(`${BACKEND_URL}/api/payroll-adjustments?start=${fromVal}&end=${toVal}`, { headers: authHeader() }).catch(()=> null),
     ]);
     if(!apptRes.ok) throw new Error(`Server error ${apptRes.status}`);
-    const items = (await apptRes.json()) || [];
+    const __dep = await depositAdjust((await apptRes.json()) || [], start, end);
+    const items = __dep.items;
     const expenseRows = apptRes.ok && expRes.ok ? ((await expRes.json()) || []) : [];
     const otherIncomeRows = incRes.ok ? ((await incRes.json()) || []) : [];
     const otherIncomeTotal = otherIncomeRows.reduce((sum, inc)=> sum + parseFloat(inc.amount || 0), 0);
@@ -8948,6 +8983,16 @@ async function calculatePayroll(){
           (ownItemsByKey[key] = ownItemsByKey[key] || []).push({ id: ev.id, name: ev.patient_name || '(untitled)', amount: amt, own: !!ev.own_patient, date: String(ev.start_time || '').slice(0,10) });
         }
       });
+    });
+    // Online booking deposits paid in this period for visits after it: the visit's doctor gets them now.
+    __dep.ahead.forEach(a=>{
+      const dn = a.ev.doctor_name || 'Unassigned', rule = matchPayrollRule(dn);
+      const key = rule ? rule.label : `unmatched:${dn.trim().toLowerCase()}`;
+      if(!rule) unmatchedNames[key] = dn;
+      collectedByKey[key] = (collectedByKey[key] || 0) + a.amount;
+      revenueByKey[key] = (revenueByKey[key] || 0) + a.amount;
+      if(a.ev.own_patient) ownRevByKey[key] = (ownRevByKey[key] || 0) + a.amount;
+      (ownItemsByKey[key] = ownItemsByKey[key] || []).push({ id: a.ev.id, name: (a.ev.patient_name || '(untitled)') + ' (deposit)', amount: a.amount, own: !!a.ev.own_patient, date: a.day });
     });
 
     // packageRevenueAdjustments is shown as information only (the orange
@@ -9601,7 +9646,8 @@ async function loadDoctorStatsThisMonth(){
   try{
     const res = await fetch(`${BACKEND_URL}/api/appointments?start=${encodeURIComponent(monthStart.toISOString())}&end=${encodeURIComponent(monthEnd.toISOString())}`, { headers: authHeader() });
     if(!res.ok) throw new Error(`Server error ${res.status}`);
-    const items = (await res.json()) || [];
+    const __dep = await depositAdjust((await res.json()) || [], monthStart, monthEnd);
+    const items = __dep.items;
     const active = items.filter(ev => ev.status !== 'cancelled');
     const paidNoteRe = /^paid\s+([\d.,]+)\s*egp\s*\((cash|instapay)\)/i;
     const byDoctor = {};
@@ -9633,6 +9679,12 @@ async function loadDoctorStatsThisMonth(){
           }
         }
       });
+    });
+    __dep.ahead.forEach(a=>{
+      const name = canonicalDoctorName(a.ev.doctor_name);
+      if(!byDoctor[name]) byDoctor[name] = { count: 0, money: 0 };
+      byDoctor[name].money += a.amount;
+      (doctorPaidAppointmentsByName[name] = doctorPaidAppointmentsByName[name] || []).push({ ...a.ev, _amount: a.amount, _depositPaidOn: a.day });
     });
     const rows = Object.entries(byDoctor).sort((a,b)=> b[1].count - a[1].count);
     if(rows.length === 0){
