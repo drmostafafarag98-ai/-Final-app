@@ -10847,6 +10847,11 @@ async function openPaymentOverlay(ev){
   el('paymentPatientName').textContent = ev.patient_name || '(untitled)';
   const requestedMatch = (ev.notes || []).map(n=> (n.text || '').match(/^payment requested:\s*([\d.,]+)\s*egp/i)).find(Boolean);
   el('paymentAmountInput').value = requestedMatch ? requestedMatch[1] : '';
+  // Online booking deposit already recorded on this visit (when the deposit was OK'd): ask only for the rest.
+  const depM = (ev.notes || []).map(n=> (n.text || '').match(/^paid\s+([\d.,]+)\s*egp\s*\(instapay\)\s*[—-]\s*online booking deposit/i)).find(Boolean);
+  { const st = el('paymentOverlayStatus'); let h = el('paymentDepositHint');
+    if(st && !h){ h = document.createElement('div'); h.id = 'paymentDepositHint'; h.style.cssText = 'font-size:0.8rem;color:#1b6b3a;font-weight:700;margin:6px 0;'; st.parentNode.insertBefore(h, st); }
+    if(h){ h.textContent = depM ? '✓ Deposit ' + depM[1] + ' EGP already paid by InstaPay (online booking). Enter only the rest.' : ''; h.style.display = depM ? 'block' : 'none'; } }
   el('paymentIsPackageCheckbox').checked = false;
   el('paymentPackageSessionsInput').value = '6';
   el('inlineRegPackageBox').style.display = 'none';
