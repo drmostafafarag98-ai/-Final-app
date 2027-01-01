@@ -8297,8 +8297,9 @@ async function loadDayReview(){
   try{
     const res = await fetch(`${BACKEND_URL}/api/appointments?start=${encodeURIComponent(dayStart.toISOString())}&end=${encodeURIComponent(dayEnd.toISOString())}`, { headers: authHeader() });
     if(!res.ok) throw new Error(`Server error ${res.status}`);
-    const items = ((await res.json()) || []).sort((a,b)=> new Date(a.start_time) - new Date(b.start_time));
-    if(items.length === 0){
+    const __dep = await depositAdjust((await res.json()) || [], dayStart, dayEnd);
+    const items = __dep.items.sort((a,b)=> new Date(a.start_time) - new Date(b.start_time));
+    if(items.length === 0 && !__dep.ahead.length){
       el('dayReviewList').innerHTML = '<div style="font-size:0.8rem;color:#8a938e;">No appointments this day.</div>';
       return;
     }
@@ -8320,6 +8321,8 @@ async function loadDayReview(){
       });
       if(!gotMoney && !extractPaymentDetail(ev)) unpaidCount++;
     });
+    // Online booking deposits paid this day for a visit on a later day: counted on this day.
+    __dep.ahead.forEach(a=>{ if(a.method === 'cash') cashSum += a.amount; else instapaySum += a.amount; paymentCount++; });
     const fmtMoney = n => Math.round(n).toLocaleString();
     el('dayReviewSummary').innerHTML = `<div style="background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:10px;">
       <div style="font-size:0.74rem;color:#5b6863;">Total collected this day</div>
@@ -8343,7 +8346,13 @@ async function loadDayReview(){
         </div>
         <div style="font-size:0.8rem;font-weight:600;color:${statusColor};white-space:nowrap;flex-shrink:0;">${escapeHtml(statusLabel)}</div>
       </div>`;
-    }).join('');
+    }).join('') + __dep.ahead.map(a=> `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);gap:10px;">
+        <div style="min-width:0;">
+          <div style="font-size:0.85rem;font-weight:600;">${escapeHtml(a.ev.patient_name || '(untitled)')}</div>
+          <div style="font-size:0.74rem;color:#8a938e;">Online booking deposit · visit ${escapeHtml(new Date(a.ev.start_time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))} · ${escapeHtml(a.ev.doctor_name || '')}</div>
+        </div>
+        <div style="font-size:0.8rem;font-weight:600;color:var(--maroon);white-space:nowrap;flex-shrink:0;">${fmtMoney(a.amount)} ${a.method === 'cash' ? 'Cash' : 'InstaPay'}</div>
+      </div>`).join('');
   }catch(e){
     console.error(e);
     el('dayReviewList').innerHTML = `<div style="font-size:0.8rem;color:var(--danger);">Could not load: ${escapeHtml(e.message || String(e))}</div>`;
